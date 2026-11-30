@@ -1,5 +1,7 @@
+<script setup lang="ts">
+import { RouterView } from 'vue-router';
+</script>
+
 <template>
-  <main class="grid min-h-screen place-items-center bg-neutral-950 text-neutral-100">
-    <h1 class="text-2xl font-medium">Blive Monitor</h1>
-  </main>
+  <RouterView />
 </template>

@@ -6,7 +6,17 @@ import vue from '@vitejs/plugin-vue';
 
 export default defineConfig({
   veldora: {
-    main: {},
+    main: {
+      build: {
+        externalizeDeps: { exclude: ['@blive-monitor/rpc'] },
+      },
+    },
+    preload: {
+      build: {
+        externalizeDeps: false,
+        rolldownOptions: { output: { format: 'cjs', entryFileNames: 'index.cjs' } },
+      },
+    },
     renderer: {
       plugins: [vue(), tailwindcss()],
     },

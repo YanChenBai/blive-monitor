@@ -17,9 +17,15 @@ vp run dev
 
 - `apps/desktop` 使用 Veldora、Electron、Vue 和 Tailwind CSS v4。
 - `apps/` 后续加入采集与遥控应用。
-- `packages/` 存放跨应用复用的业务模块与 oRPC 契约。
+- `packages/rpc` 定义跨应用共用的 oRPC 契约与客户端类型。
 
 当前分支提供可启动的桌面壳。直播与视频播放、账号、弹幕、监控布局和播放列表会随功能逐步接入。
+
+## 桌面基础设施
+
+首页由 Vue Router 加载，使用 Pinia Colada 查询 `app.getInfo`。请求经 preload 转交的 MessagePort 到达主进程。主进程仅接受桌面窗口主页面传入的端口。
+
+桌面启动时，主进程使用 Drizzle 和 `node:sqlite` 打开 Electron 用户数据目录下的 `blive-monitor.sqlite`，启用 WAL，并在退出时关闭连接。业务功能接入时再添加相应的表和迁移。
 
 ## 账号会话
 

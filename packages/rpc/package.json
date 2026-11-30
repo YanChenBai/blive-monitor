@@ -1,0 +1,10 @@
+{
+  "name": "@blive-monitor/rpc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@orpc/contract": "2.0.0-beta.53"
+  }
+}

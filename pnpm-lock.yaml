@@ -209,10 +209,10 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@blive-monitor/rpc':
+        specifier: workspace:*
+        version: link:../../packages/rpc
       '@orpc/client':
-        specifier: 2.0.0-beta.53
-        version: 2.0.0-beta.53
-      '@orpc/contract':
         specifier: 2.0.0-beta.53
         version: 2.0.0-beta.53
       '@orpc/pinia-colada':
@@ -267,6 +267,12 @@ importers:
       vue-tsc:
         specifier: ^3.3.14
         version: 3.3.14(typescript@6.0.3)
+
+  packages/rpc:
+    dependencies:
+      '@orpc/contract':
+        specifier: 2.0.0-beta.53
+        version: 2.0.0-beta.53
 
 packages:
 
