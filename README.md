@@ -1,32 +1,26 @@
-<div class="title" align=center>
-    <h1>Blive Monitor</h1>
-    <div>一个我觉的更好用的b站直播观看工具</div>
-    <br/>
-    <img src="./build/icon.png" alt="icon" width="80">
-</div>
+# Blive Monitor
 
-## 功能
+B 站直播监控与播放列表桌面工具。
 
-- 可以快速的打开一个精简的窗口浏览直播
-- 支持发送弹幕
-- 支持发送表情
-- 支持滚轮和方向键调整音量
-- 支持多开
-- 多种搜索条件，可使用直播间ID、直播间短号、标签、粉丝牌名字、主播昵称
-- 拼音或拼音简写搜搜，例如 `zzgz` 、 `hm`
-- 指令搜索，使用 `live` 关键字可筛选出开播的直播间，还可以添加条件使用空格隔开，例如 `live 5520` 、 `live 猪猪公主` 、 `zzgz` 、 `hm`
-- 直播间列表拖拽排序
+## 开发
 
-<img src="./readme/preview_2.png" alt="icon">
+需要 Node.js 24 或更新版本及 [Vite Plus](https://viteplus.dev/)。
 
-## 感谢以下开源项目
+```sh
+vp install
+vp run dev
+```
 
-- [Vue.js](https://cn.vuejs.org)
-- [Naive UI](https://www.naiveui.com/zh-CN/light)
-- [UnoCSS](https://unocss.dev/)
-- [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)
-- [electron-vite](https://github.com/alex8088/electron-vite)
-- [pinyin-pro](https://github.com/zh-lx/pinyin-pro)
-- [vue-draggable-plus](https://github.com/Alfred-Skyblue/vue-draggable-plus)
-- [lodash](https://lodash.com)
-- [axios](https://axios-http.com/)
+`vp run ci` 运行格式、lint、类型检查和构建。单独构建可用 `vp run build`，桌面产物位于 `apps/desktop/out/`。
+
+## 工作区
+
+- `apps/desktop` 使用 Veldora、Electron、Vue 和 Tailwind CSS v4。
+- `apps/` 后续加入采集与遥控应用。
+- `packages/` 存放跨应用复用的业务模块与 oRPC 契约。
+
+当前分支提供可启动的桌面壳。直播与视频播放、账号、弹幕、监控布局和播放列表会随功能逐步接入。
+
+## 账号会话
+
+每个账号使用独立的持久化 Electron Session。登录 WebView 和业务请求共用该账号的 Session。业务请求在主进程使用 `session.fetch`，由 Chromium 管理和附带 Cookie，尽量避免应用直接读取 Cookie。
