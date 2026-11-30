@@ -183,12 +183,15 @@ settings:
 
 catalogs:
   tooling:
+    vite:
+      specifier: npm:@voidzero-dev/vite-plus-core@8.3.8001
+      version: 8.3.8001
     vite-plus:
       specifier: 1.8.0
       version: 1.8.0
 
 overrides:
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite@*: npm:@voidzero-dev/vite-plus-core@8.3.8001
 
 importers:
 
@@ -232,7 +235,7 @@ importers:
         specifier: 0.0.6
         version: 0.0.6(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.19.4)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(jiti@2.7.0)(typescript@6.0.3)(vue-tsc@3.3.14(typescript@6.0.3)))
       vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.3.8001
+        specifier: catalog:tooling
         version: '@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.19.4)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(jiti@2.7.0)(typescript@6.0.3)(vue-tsc@3.3.14(typescript@6.0.3))'
       vue-tsc:
         specifier: ^3.3.14

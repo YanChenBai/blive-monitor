@@ -6,6 +6,7 @@
     "build": "vp run -r build",
     "ci": "vp check && vp run typecheck && vp run build",
     "dev": "vp run @blive-monitor/desktop#dev",
+    "prepare": "vp config",
     "typecheck": "vp run -r typecheck"
   },
   "devDependencies": {
