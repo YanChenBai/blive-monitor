@@ -14,6 +14,9 @@ publish = false
 libloading = "0.8"
 pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
+serde = { version = "1", features = ["derive"] }
+# 布局轨道反复调整后仍需用原精度读回。
+serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
