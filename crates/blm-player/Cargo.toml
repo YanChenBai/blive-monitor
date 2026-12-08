@@ -1,0 +1,13 @@
+[package]
+name = "blm-player"
+description = "libmpv 封装和画面嵌入"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

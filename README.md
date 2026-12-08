@@ -1,34 +1,23 @@
-
-
-<div class="title" align=center>
-    <h1>Blive Monitor</h1>
-    <div>一个我觉的更好用的b站直播观看工具</div>
-    <br/>
-    <img src="./build/icon.png" alt="icon" width="80">
+<div align="center">
+  <img src="./assets/icon.png" alt="icon" width="80">
+  <h1>Blive Monitor</h1>
+  <p>极简的 B 站客户端，一个窗口同时看多个直播间</p>
 </div>
 
-## 功能
+> 正在用 Rust + libmpv + Rune 重写，还不能使用。旧的 Electron 版在 `main` 分支。
 
-- 可以快速的打开一个精简的窗口浏览直播
-- 支持发送弹幕
-- 支持发送表情
-- 支持滚轮和方向键调整音量
-- 支持多开
-- 多种搜索条件，可使用直播间ID、直播间短号、标签、粉丝牌名字、主播昵称
-- 拼音或拼音简写搜索，例如 `zzgz` 、 `hm`
-- 指令搜索，使用 `live` 关键字可筛选出开播的直播间，还可以添加条件使用空格隔开，例如 `live 5520` 、 `live 猪猪公主` 、 `zzgz` 、 `hm`
-- 直播间列表拖拽排序
+## 开发
 
-<img src="./readme/preview_2.png" alt="icon">
+需要 Windows 11 和 Visual Studio 2022 的 C++ 生成工具。Rust 版本由 `rust-toolchain.toml` 指定。
 
-## 感谢以下开源项目
+```sh
+cargo run
+```
 
-- [Vue.js](https://cn.vuejs.org)
-- [Naive UI](https://www.naiveui.com/zh-CN/light)
-- [UnoCSS](https://unocss.dev/)
+代码规范见 [AGENTS.md](./AGENTS.md)，设计见 [docs/superpowers/specs](./docs/superpowers/specs)。
+
+## 感谢
+
+- [Rune](https://github.com/anomalyco/rune)
+- [mpv](https://mpv.io)
 - [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)
-- [electron-vite](https://github.com/alex8088/electron-vite)
-- [pinyin-pro](https://github.com/zh-lx/pinyin-pro)
-- [vue-draggable-plus](https://github.com/Alfred-Skyblue/vue-draggable-plus)
-- [lodash](https://lodash.com)
-- [axios](https://axios-http.com/)

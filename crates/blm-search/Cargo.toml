@@ -1,0 +1,13 @@
+[package]
+name = "blm-search"
+description = "文字、拼音和号码搜索"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

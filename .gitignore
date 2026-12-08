@@ -1,13 +1,5 @@
-node_modules
-dist
-out
-.DS_Store
-*.log*
-electron.vite.config.*.mjs
-db.json
-logs
-resources/icons
+/target
+/vendor/mpv
+*.log
 .env
-.test.js
-components.d.ts
-auto-imports.d.ts
+.DS_Store

@@ -1,0 +1,16 @@
+[package]
+name = "blm"
+description = "极简的 B 站客户端"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rune.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
