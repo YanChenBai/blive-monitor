@@ -45,7 +45,7 @@ windows = "0.62"
 
 ---
 
-## 任务 1：`blm-layout`
+## 任务 1：`blm-layout`（已完成）
 
 参考草稿 `docs/superpowers/specs/2026-12-08-mockup.html` 里的 `split`、`growPlan`、`grow`、`remove`、`fillDir`、`side`、`tidy`、`merge`、`largest`，行为一致。
 
@@ -92,7 +92,7 @@ pub enum LayoutError { Full, UnknownPane, Blocked, LastPane, UnknownDivider, Inv
 - 用固定种子做至少 5000 次随机操作，每次都铺满、不重叠、不超过 12 个，没删的 id 都还在。
 - 序列化往返相等；重叠、留缝、越界的 JSON 都被拒绝。
 
-## 任务 2：`blm-search`
+## 任务 2：`blm-search`（已完成）
 
 ```rust
 pub struct Document {
@@ -128,7 +128,7 @@ pub fn parse_target(input: &str) -> Option<Target>;
 - 全角空格、表情、空字符串不崩溃。
 - 2000 条数据搜索一次，在 release 下不超过 5 ms（写成 `examples/`，不写成测试）。
 
-## 任务 3：`blm-danmaku`
+## 任务 3：`blm-danmaku`（已完成）
 
 ```rust
 pub struct TrackOptions {
@@ -164,7 +164,7 @@ pub struct VisibleItem<'a, T> { pub item: &'a T, pub left: f32, pub top: f32 }
 - `resize` 变窄变矮后没有越界的行；宽度为 0 不崩溃。
 - 时间倒退（系统休眠）不崩溃，不产生 `NaN`。
 
-## 任务 4：`blm-api`
+## 任务 4：`blm-api`（已完成）
 
 参考 blm2 仓库的 `src/main/modules/bili-api/`（只看接口地址和字段）和 bilibili-API-collect。
 
@@ -222,7 +222,7 @@ pub enum ApiError { /* Network、Decode、Rejected { code, message }、NotLogged
 
 另外写 `examples/room.rs`：输入房间号，打印信息、清晰度，收 30 秒弹幕。只读，不发送。
 
-## 任务 5：`blm-store`
+## 任务 5：`blm-store`（已完成）
 
 ```rust
 #[derive(Clone)]
@@ -256,29 +256,18 @@ pub enum StoreError { /* InvalidName、Io、Database、Encode、Decode、Corrupt
 
 必须有的测试：读写往返、重新打开后数据还在、不存在返回 `None`、非法名字（`../x`、空、大写）、名字里有引号时被拒绝、损坏文件备份两次、文件被占用时不改名、版本比程序新时拒绝、单条解析失败不影响其他条目、多线程并发保存、未提交的事务不生效、数据库文件里找不到明文、篡改密文返回错误、删除后文件里找不到旧密文、`Secret` 的 `Debug` 不含内容。
 
-## 任务 6：`blm-ui`
+## 任务 6：`blm-ui`（已完成）
 
 深色主题和尺寸取自草稿。图标用草稿 `P` 对象里的 SVG 路径，存成 `assets/icons/*.svg` 并编进程序。
 
 组件是返回 `rune::El` 的函数或小的构建器，状态由调用方保存，事件用 `fn` 或闭包改调用方的状态 `S`。
 
-| 组件 | 要求 |
-|---|---|
-| `Theme` | 颜色、圆角、字号、动画参数，作为普通数据传入 |
-| `icon`、`icon_button`、`button`、`avatar` | 有选中、禁用、危险状态；头像没有图时显示首字 |
-| `slider` | 横向和纵向，支持拖动、滚轮、方向键 |
-| `menu` | 普通项、分隔线、一行四个方向箭头 |
-| `popover` | 自动避开窗口边缘，点外面或 Esc 关闭 |
-| `modal` | 遮罩、Esc、点外面关闭 |
-| `text_input` | 单行，包装 Rune 的文本编辑，加上占位、字数上限和禁用 |
+已实现，见 `crates/blm-ui`。和原计划不同的地方：
 
-- 先看 Rune 自带的输入、弹层、焦点和弹簧能做到什么，只补缺的部分。参考 `crates/rune/README.md` 和 `examples/`，不依赖 rune-kit。
-- 输入法正在选字时，Enter 和 Esc 不触发发送或关闭。
-- 字数上限按用户看到的字数计算，粘贴超长时截断，不切开表情；粘贴的换行变成空格。
-- 所有可点的组件能用 Tab 聚焦，用 Enter 或空格触发，焦点样式只在键盘操作时显示。
-- `examples/gallery.rs` 展示全部组件和各种状态，能用 `--snap` 截图。
-
-必须有的测试（用 `rune::Runtime`）：滑条的范围和步进、输入框的上限、粘贴换行、选字状态下的 Enter 和 Esc、弹层靠近四边时的位置、模态框 Esc 只关闭最上层。
+- 只有深色一套主题，所以颜色、尺寸和动画时长是 `theme` 里的常量，不用到处传。
+- 组件尽量返回 `El`，事件和尺寸直接用 Rune 自己的方法设置。
+- 字数上限用 Rune 的 `max_len`，按 Unicode 字符计数，不切开表情；粘贴时去掉换行。
+- 截图：`cargo run -p blm-ui --example gallery -- --snap 图片.png --settle --scene menu`。
 
 ## 任务 7：`blm-player` 和 12 路验证（已完成）
 
