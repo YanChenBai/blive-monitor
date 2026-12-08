@@ -475,6 +475,14 @@ version = "0.1.0"
 [[package]]
 name = "blm-player"
 version = "0.1.0"
+dependencies = [
+ "libloading",
+ "rune",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "windows",
+]
 
 [[package]]
 name = "blm-search"

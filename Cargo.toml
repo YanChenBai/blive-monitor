@@ -11,9 +11,12 @@ repository = "https://github.com/YanChenBai/blive-monitor"
 publish = false
 
 [workspace.dependencies]
+libloading = "0.8"
 rune = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
+thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+windows = "0.62"
 
 # Rune 改过这些依赖，而 cargo 不会继承依赖里的 patch，所以要在这里重复一遍。
 # 升级时所有 rev 一起改，并对照 Rune 根 Cargo.toml 的 patch 列表。
