@@ -11,15 +11,22 @@ repository = "https://github.com/YanChenBai/blive-monitor"
 publish = false
 
 [workspace.dependencies]
+brotli = "9"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 libloading = "0.8"
+md-5 = "0.11"
 pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
+reqwest = { version = "0.13", default-features = false, features = ["form", "query", "rustls"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 # 布局轨道反复调整后仍需用原精度读回。
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 windows = "0.62"

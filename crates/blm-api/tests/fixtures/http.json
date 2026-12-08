@@ -1,0 +1,249 @@
+{
+  "account": {
+    "code": 0,
+    "data": {
+      "isLogin": true,
+      "mid": 11,
+      "uname": "示例账号",
+      "face": "https://example.invalid/avatar"
+    }
+  },
+  "room": {
+    "code": 0,
+    "data": {
+      "uid": 11,
+      "room_id": 123,
+      "short_id": 1,
+      "live_status": 1,
+      "title": "测试直播",
+      "user_cover": "https://example.invalid/cover",
+      "keyframe": ""
+    }
+  },
+  "anchor": {
+    "code": 0,
+    "data": {
+      "info": {
+        "uname": "示例主播",
+        "face": "https://example.invalid/avatar"
+      }
+    }
+  },
+  "statuses": {
+    "code": 0,
+    "data": {
+      "11": {
+        "uid": 11,
+        "room_id": 123,
+        "short_id": 1,
+        "live_status": 2,
+        "title": "轮播",
+        "uname": "示例主播",
+        "face": "",
+        "cover_from_user": "https://example.invalid/cover",
+        "keyframe": ""
+      }
+    }
+  },
+  "followed": {
+    "code": 0,
+    "data": {
+      "list": [
+        {
+          "uid": 11,
+          "roomid": 123,
+          "uname": "示例主播",
+          "title": "开播",
+          "face": "",
+          "live_status": 1,
+          "room_cover": ""
+        },
+        {
+          "uid": 12,
+          "roomid": 124,
+          "uname": "示例主播",
+          "title": "轮播",
+          "face": "",
+          "live_status": 2,
+          "room_cover": ""
+        }
+      ],
+      "totalPage": 2
+    }
+  },
+  "streams": {
+    "code": 0,
+    "data": {
+      "playurl_info": {
+        "playurl": {
+          "g_qn_desc": [
+            {
+              "qn": 80,
+              "desc": "流畅"
+            },
+            {
+              "qn": 150,
+              "desc": "高清"
+            },
+            {
+              "qn": 10000,
+              "desc": "原画"
+            }
+          ],
+          "stream": [
+            {
+              "protocol_name": "http_hls",
+              "format": [
+                {
+                  "format_name": "fmp4",
+                  "codec": [
+                    {
+                      "codec_name": "hevc",
+                      "current_qn": 150,
+                      "accept_qn": [
+                        80,
+                        150
+                      ],
+                      "base_url": "/second",
+                      "url_info": [
+                        {
+                          "host": "https://example.invalid",
+                          "extra": "?a=1"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "protocol_name": "http_stream",
+              "format": [
+                {
+                  "format_name": "flv",
+                  "codec": [
+                    {
+                      "codec_name": "avc",
+                      "current_qn": 150,
+                      "accept_qn": [
+                        80,
+                        150
+                      ],
+                      "base_url": "/first",
+                      "url_info": [
+                        {
+                          "host": "https://example.invalid",
+                          "extra": "?a=1"
+                        },
+                        {
+                          "host": "https://backup.invalid",
+                          "extra": ""
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "offline": {
+    "code": 0,
+    "data": {
+      "playurl_info": null
+    }
+  },
+  "emoticons": {
+    "code": 0,
+    "data": {
+      "data": [
+        {
+          "pkg_id": 1,
+          "pkg_name": "默认",
+          "emoticons": [
+            {
+              "emoticon_unique": "test_1",
+              "emoji": "笑",
+              "url": "https://example.invalid/image",
+              "perm": 1
+            },
+            {
+              "emoticon_unique": "test_2",
+              "emoji": "锁",
+              "url": "",
+              "perm": 0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "limit": {
+    "code": 0,
+    "data": {
+      "property": {
+        "danmu": {
+          "length": 30
+        }
+      }
+    }
+  },
+  "sent": {
+    "code": 0,
+    "data": [],
+    "message": "",
+    "msg": ""
+  },
+  "rejected": {
+    "code": 42,
+    "message": "示例拒绝",
+    "data": []
+  },
+  "secondary_message": {
+    "code": 43,
+    "message": "",
+    "msg": "示例失败"
+  },
+  "nav": {
+    "code": -101,
+    "data": {
+      "isLogin": false,
+      "wbi_img": {
+        "img_url": "https://example.invalid/7cd084941338484aae1ad9425b84077c.png",
+        "sub_url": "https://example.invalid/4932caff0ff746eab6f01bf08b70ac45.png"
+      }
+    }
+  },
+  "gateway": {
+    "code": 0,
+    "data": {
+      "token": "synthetic",
+      "host_list": [
+        {
+          "host": "broadcastlv.chat.bilibili.com",
+          "wss_port": 443
+        }
+      ]
+    }
+  },
+  "followed_all_live": {
+    "code": 0,
+    "data": {
+      "list": [
+        {
+          "uid": 11,
+          "roomid": 123,
+          "uname": "示例主播",
+          "title": "开播",
+          "face": "",
+          "live_status": 1,
+          "room_cover": ""
+        }
+      ],
+      "totalPage": 2
+    }
+  }
+}

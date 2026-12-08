@@ -1,0 +1,85 @@
+//! 所有接口共用的响应外壳。
+
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
+
+use crate::error::ApiError;
+
+const NOT_LOGGED_IN: i64 = -101;
+
+/// 响应的外壳。`data` 先不解析，因为失败时它的类型和成功时不同。
+#[derive(Deserialize)]
+pub(crate) struct Envelope<'a> {
+    pub(crate) code: i64,
+
+    #[serde(default)]
+    message: String,
+
+    #[serde(default)]
+    msg: String,
+
+    #[serde(borrow)]
+    data: Option<&'a RawValue>,
+}
+
+impl<'a> Envelope<'a> {
+    pub(crate) fn parse(body: &'a str) -> Result<Self, ApiError> {
+        serde_json::from_str(body).map_err(ApiError::Decode)
+    }
+
+    /// 旧接口只填 `msg`，新接口只填 `message`。
+    pub(crate) fn into_message(self) -> String {
+        if self.message.is_empty() {
+            self.msg
+        } else {
+            self.message
+        }
+    }
+
+    pub(crate) fn check(self) -> Result<Self, ApiError> {
+        match self.code {
+            0 => Ok(self),
+            NOT_LOGGED_IN => Err(ApiError::NotLoggedIn),
+            code => Err(ApiError::Rejected {
+                code,
+                message: self.into_message(),
+            }),
+        }
+    }
+
+    pub(crate) fn data<T: DeserializeOwned>(&self) -> Result<T, ApiError> {
+        let data = self.data.map_or("null", RawValue::get);
+
+        serde_json::from_str(data).map_err(ApiError::Decode)
+    }
+}
+
+/// 解析响应，`code` 不为 0 时返回 B 站给出的原因。
+pub(crate) fn decode<T: DeserializeOwned>(body: &str) -> Result<T, ApiError> {
+    Envelope::parse(body)?.check()?.data()
+}
+
+/// 图片地址有的是 `http://` 有的省略协议，统一成 `https://`。
+pub(crate) fn image_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let url = Option::<String>::deserialize(deserializer)?.unwrap_or_default();
+
+    Ok(match url.strip_prefix("http:").unwrap_or(&url) {
+        address if address.starts_with("//") => format!("https:{address}"),
+        _ => url,
+    })
+}
+
+/// 列表为空时，B 站把本该是对象的字段写成 `[]`。
+pub(crate) fn map_or_empty_list<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned + Default,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.as_array().is_some_and(Vec::is_empty) {
+        return Ok(T::default());
+    }
+
+    T::deserialize(value).map_err(D::Error::custom)
+}
