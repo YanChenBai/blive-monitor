@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 libloading = "0.8"
+pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
 thiserror = "2"
 tracing = "0.1"

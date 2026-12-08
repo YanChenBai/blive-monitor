@@ -11,3 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+pinyin.workspace = true
+
+[dev-dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
