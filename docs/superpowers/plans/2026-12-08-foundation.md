@@ -25,6 +25,7 @@ libloading = "0.8"
 md-5 = "0.10"
 pinyin = "0.11"
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "form", "rustls"] }
+rusqlite = { version = "*", features = ["bundled"] }   # 用 cargo add 查到的最新版，写成具体版本
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -38,7 +39,7 @@ windows = "0.62"
 
 1. 保存的布局文件被改坏，读出重叠或越界的窗格：必须拒绝，不能崩溃。→ 任务 1
 2. 弹幕服务器发来截断、超长或压缩后极大的包：返回错误，内存不失控。→ 任务 4
-3. 写文件时断电：旧文件还在，不出现半个文件。→ 任务 5
+3. 保存时断电：旧数据还在，数据库能正常打开。→ 任务 5
 4. 输入法正在选字时按 Enter 或 Esc：只影响选字，不触发发送或关闭。→ 任务 6
 5. 播放中显卡驱动重置或 Rune 重建显卡设备：画面能重新接上。→ 任务 7
 
@@ -228,7 +229,7 @@ pub enum ApiError { /* Network、Decode、Rejected { code, message }、NotLogged
 pub struct Store { /* 数据目录 */ }
 impl Store {
     pub fn open(directory: impl Into<PathBuf>) -> Result<Self, StoreError>;
-    /// 文件不存在时返回 `None`。
+    /// 没有保存过时返回 `None`。
     pub fn load<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>, StoreError>;
     pub fn save<T: Serialize>(&self, name: &str, value: &T) -> Result<(), StoreError>;
     pub fn remove(&self, name: &str) -> Result<(), StoreError>;
@@ -239,16 +240,21 @@ impl Store {
 }
 
 pub struct Secret(/* 私有 */);   // AsRef<[u8]>，Debug 隐藏内容
-pub enum StoreError { /* InvalidName、Io、Encode、Corrupted { backup: PathBuf }、Crypto */ }
+pub enum StoreError { /* InvalidName、Io、Database、Encode、Decode、Corrupted { backup: PathBuf }、NewerVersion、Crypto */ }
 ```
 
-- 每个名字一个 JSON 文件；先写同目录临时文件并落盘，再替换原文件。
-- `name` 只允许小写字母、数字和 `-`，长度 1..=64，并拒绝 Windows 保留名，例如 `con`。
-- 读到坏的 JSON 时，把原文件改名为备份再返回 `Corrupted`，下次启动从空数据开始，不丢用户的原文件，多次损坏不互相覆盖。
+- 数据存在 `directory` 下的 SQLite 文件 `blm.db`，用 `rusqlite` 的 `bundled` 功能，不依赖系统安装。程序传入的目录是 `%APPDATA%\\blm`，目录不存在时创建；`blm-store` 自己不决定目录。
+- 两张表：`documents(name TEXT PRIMARY KEY, value TEXT NOT NULL)` 存 JSON，`secrets(name TEXT PRIMARY KEY, value BLOB NOT NULL)` 存密文。以后的播放列表等再加自己的表。
+- 用 `PRAGMA user_version` 记录结构版本，打开时在一个事务里逐级升级。文件版本比程序新时返回 `NewerVersion`，不改动文件。
+- 开启 WAL、`synchronous = FULL`、`secure_delete = ON`，忙等待 5 秒。`remove_secret` 之后执行 `wal_checkpoint(TRUNCATE)`，让旧密文不留在文件里。
+- `Store` 可以克隆，克隆之间共用一个加锁的连接。所有语句用参数绑定，不拼接。
+- `name` 只允许小写字母、数字和 `-`，长度 1..=64。
+- 数据库文件损坏时，把 `blm.db` 连同 `-wal`、`-shm` 改名为备份再返回 `Corrupted`，下次打开从空数据开始，多次损坏的备份不互相覆盖。只在 SQLite 报告“不是数据库”或“已损坏”时这样做，文件被占用、磁盘满等错误不能改名。
+- 单条 JSON 解析失败时返回 `Decode`，保留原数据，不影响其他条目。
 - 加密用 Windows DPAPI 当前用户范围，`windows` crate。其他平台编译通过，但返回 `Crypto` 错误。
 - 同一进程内多线程同时保存同一个名字，结果是其中一份完整数据。
 
-必须有的测试：读写往返、不存在返回 `None`、非法名字（`../x`、空、大写、`con`）、损坏文件备份两次、并发保存、留下的临时文件不影响读取、密文文件里找不到明文、篡改密文返回错误、删除后读不到、`Secret` 的 `Debug` 不含内容。
+必须有的测试：读写往返、重新打开后数据还在、不存在返回 `None`、非法名字（`../x`、空、大写）、名字里有引号时被拒绝、损坏文件备份两次、文件被占用时不改名、版本比程序新时拒绝、单条解析失败不影响其他条目、多线程并发保存、未提交的事务不生效、数据库文件里找不到明文、篡改密文返回错误、删除后文件里找不到旧密文、`Secret` 的 `Debug` 不含内容。
 
 ## 任务 6：`blm-ui`
 
