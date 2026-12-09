@@ -325,6 +325,8 @@ fn tabs(
         // 滚动区域会裁掉超出的部分, 留出选中标签阴影的位置
         .padding(TAB_SHADOW_ROOM)
         .scroll_x()
+        // 普通鼠标只有竖直滚轮, 不按 Shift 也能横向滚动标签
+        .scroll_x_wheel(true)
         .children(recent)
         .children(packages)
 }
