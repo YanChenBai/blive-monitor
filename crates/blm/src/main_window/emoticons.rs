@@ -1,11 +1,11 @@
-//! 选表情的弹层: 上面是常用和各个表情包的标签, 下面是选中标签里的表情
+//! 选表情的弹层: 上面是表情包的标签, 下面是选中表情包里的表情
 
 use blm_api::{ApiError, Emoticon, EmoticonPackage, Message as Danmaku};
 use blm_layout::PaneId;
-use blm_ui::{disabled, icons, popover, pressable, selected, theme};
-use rune::{Align, El, ScrollSpec, Side, SurfaceFit, Tx, col, el, icon, row, text};
+use blm_ui::{disabled, popover, pressable, selected, theme};
+use rune::{Align, El, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
 
-use super::composer::{self, EmoticonTab};
+use super::composer;
 use super::{MainWindow, Overlay, pane};
 use crate::background::Message;
 
@@ -30,8 +30,8 @@ const COLUMNS: u8 = 6;
 /// 通用表情的格子高度和宽度的比例, 图片是横向的, 正方形格子会空出很多
 const OFFICIAL_CELL_RATIO: f32 = 0.55;
 
-/// 常用里最多记几个表情, 正好三行
-const RECENT_LIMIT: usize = 18;
+/// 常用和全部两个小标题上下的空白
+const HEADING_PADDING: f32 = 4.0;
 
 /// 通用表情标识的开头
 const OFFICIAL_PREFIX: &str = "official_";
@@ -94,8 +94,6 @@ impl MainWindow {
     ///
     /// 文字表情写进输入框, 弹层不关, 可以接着选; 图片表情直接发送并关闭弹层
     fn pick_emoticon(&mut self, pane: PaneId, room_id: u64, emoticon: &Emoticon, tx: &mut Tx) {
-        remember_recent(&mut self.composer.recent_emoticons, &emoticon.id);
-
         if emoticon.is_text() {
             self.composer.insert(room_id, &emoticon.name);
             tx.focus(composer::input_key(pane), false);
@@ -156,29 +154,18 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popo
         .emoticons
         .get(&room_id)
         .map_or(&[], Vec::as_slice);
-    let recent = recent_emoticons(packages, &window.composer.recent_emoticons);
-    let has_recent = !recent.is_empty();
     let is_loaded = window.composer.emoticons.contains_key(&room_id);
 
-    let content = match current_tab(packages, has_recent, window.composer.emoticon_tab) {
-        Some(tab) => {
-            let shown = match tab {
-                EmoticonTab::Recent => Shown {
-                    key: "emoticons/recent".to_owned(),
-                    emoticons: recent,
-                    columns: COLUMNS,
-                },
-                EmoticonTab::Package(index) => shown_package(packages, index),
-            };
-
-            col()
+    let current = current_package(packages, window.composer.emoticon_tab);
+    let content =
+        match current.and_then(|index| packages.get(index).map(|package| (index, package))) {
+            Some((index, package)) => col()
                 .gap(8.0)
-                .child(tabs(window, packages, has_recent, tab))
-                .child(grid(window, pane, room_id, &shown))
-        }
-        None if is_loaded => hint("这个直播间没有可用的表情"),
-        None => hint("正在加载表情…"),
-    };
+                .child(tabs(window, packages, index))
+                .child(grid(window, pane, room_id, index, package)),
+            None if is_loaded => hint("这个直播间没有可用的表情"),
+            None => hint("正在加载表情…"),
+        };
 
     // 窄窗格的表情按钮在输入弹层里, 打开表情时输入弹层已经关上, 改挂在发弹幕按钮上
     let anchor = if is_from_popover {
@@ -196,51 +183,6 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popo
         MainWindow::close_overlay,
     )
     .hover_group_shared(pane::hover_group(pane))
-}
-
-/// 一个标签下要显示的表情
-struct Shown<'a> {
-    /// 表情区域的标识, 换标签时滚动位置不共用
-    key: String,
-
-    /// 按顺序排列的表情
-    emoticons: Vec<&'a Emoticon>,
-
-    /// 每行放几个
-    columns: u8,
-}
-
-/// 第 `index` 个表情包要显示的表情, 不存在时为空
-fn shown_package(packages: &[EmoticonPackage], index: usize) -> Shown<'_> {
-    let package = packages.get(index);
-
-    Shown {
-        key: format!("emoticons/package/{index}"),
-        emoticons: package
-            .map(|package| package.emoticons.iter().collect())
-            .unwrap_or_default(),
-        columns: package.map_or(COLUMNS, columns),
-    }
-}
-
-/// 把刚发的表情放到常用的最前面, 多出来的去掉
-fn remember_recent(recent: &mut Vec<String>, id: &str) {
-    recent.retain(|used| used != id);
-    recent.insert(0, id.to_owned());
-    recent.truncate(RECENT_LIMIT);
-}
-
-/// 常用表情里这个直播间也有的, 按最近使用排列
-fn recent_emoticons<'a>(packages: &'a [EmoticonPackage], recent: &[String]) -> Vec<&'a Emoticon> {
-    recent
-        .iter()
-        .filter_map(|id| {
-            packages
-                .iter()
-                .flat_map(|package| &package.emoticons)
-                .find(|emoticon| emoticon.id == *id)
-        })
-        .collect()
 }
 
 /// 表情包每行放几个: 文字表情 8 个, 通用表情 4 个, 其他 6 个
@@ -263,60 +205,31 @@ fn is_official(emoticon: &Emoticon) -> bool {
     emoticon.id.starts_with(OFFICIAL_PREFIX)
 }
 
-/// 要显示的标签: 选过并且还在的那个; 没选过时有常用就是常用, 否则是第一个表情包
+/// 要显示的表情包的位置: 选过并且还在的那个, 否则是第一个不空的
 ///
-/// 空的表情包没有标签, 不会被选中
-fn current_tab(
-    packages: &[EmoticonPackage],
-    has_recent: bool,
-    selected: Option<EmoticonTab>,
-) -> Option<EmoticonTab> {
-    let is_shown = |tab: &EmoticonTab| match *tab {
-        EmoticonTab::Recent => has_recent,
-        EmoticonTab::Package(index) => packages
-            .get(index)
-            .is_some_and(|package| !package.emoticons.is_empty()),
+/// 用位置而不是表情包编号: 编号不保证唯一, 重复时两个标签会同时显示选中
+fn current_package(packages: &[EmoticonPackage], selected: Option<usize>) -> Option<usize> {
+    let is_shown = |index: &usize| {
+        packages
+            .get(*index)
+            .is_some_and(|package| !package.emoticons.is_empty())
     };
-    if let Some(tab) = selected.filter(is_shown) {
-        return Some(tab);
+    if let Some(index) = selected.filter(is_shown) {
+        return Some(index);
     }
 
-    if has_recent {
-        return Some(EmoticonTab::Recent);
-    }
     packages
         .iter()
         .position(|package| !package.emoticons.is_empty())
-        .map(EmoticonTab::Package)
 }
 
-/// 标签栏: 常用在最前面, 后面是表情包, 一行放不下时横向滚动
-fn tabs(
-    window: &MainWindow,
-    packages: &[EmoticonPackage],
-    has_recent: bool,
-    current: EmoticonTab,
-) -> El {
-    let recent = has_recent.then(|| {
-        let key = "emoticons/tab/recent".to_owned();
-        let face = icon(&icons::RECENT, TAB_PICTURE).color(theme::FOREGROUND);
-        tab(key, "常用", face, EmoticonTab::Recent, current)
-    });
-    let packages = packages
+/// 表情包的标签, 一行放不下时横向滚动
+fn tabs(window: &MainWindow, packages: &[EmoticonPackage], current: usize) -> El {
+    let tabs = packages
         .iter()
         .enumerate()
         .filter(|(_, package)| !package.emoticons.is_empty())
-        .map(|(index, package)| {
-            let key = format!("emoticons/tab/{index}");
-            let face = tab_face(window, package);
-            tab(
-                key,
-                &package.name,
-                face,
-                EmoticonTab::Package(index),
-                current,
-            )
-        });
+        .map(|(index, package)| tab(window, index, package, index == current));
 
     row()
         .key("emoticons/tabs")
@@ -327,76 +240,88 @@ fn tabs(
         .scroll_x()
         // 普通鼠标只有竖直滚轮, 不按 Shift 也能横向滚动标签
         .scroll_x_wheel(true)
-        .children(recent)
-        .children(packages)
+        .children(tabs)
 }
 
-/// 表情包标签上显示的内容: 有封面时是封面图片, 没有时是名字
-fn tab_face(window: &MainWindow, package: &EmoticonPackage) -> El {
-    if package.cover_url.is_empty() {
-        return text(package.name.as_str())
+/// 一个表情包的标签, 点了换到它; 有封面时显示封面, 名字在悬停提示里
+fn tab(window: &MainWindow, index: usize, package: &EmoticonPackage, is_current: bool) -> El {
+    let face = if package.cover_url.is_empty() {
+        text(package.name.as_str())
             .font(theme::TEXT_SMALL)
             .color(theme::FOREGROUND)
-            .nowrap();
-    }
+            .nowrap()
+    } else {
+        picture(window, &package.cover_url, TAB_PICTURE, TAB_PICTURE)
+    };
 
-    let picture = el().size(TAB_PICTURE, TAB_PICTURE).a11y_hidden();
-    match window
-        .pictures
-        .as_ref()
-        .and_then(|pictures| pictures.get(&package.cover_url))
-    {
-        Some(pixels) => picture.pixels_fit(pixels, SurfaceFit::Fit),
-        None => picture.radius(theme::RADIUS).fill(theme::HOVER_FILL),
-    }
-}
-
-/// 一个标签, 点了换到它; 名字在悬停提示里
-fn tab(key: String, name: &str, face: El, tab: EmoticonTab, current: EmoticonTab) -> El {
-    let button = pressable(row(), key, name)
+    let button = pressable(row(), format!("emoticons/tab/{index}"), &package.name)
         .h(TAB_HEIGHT)
         .min_w(TAB_HEIGHT)
         .px(8.0)
         .center()
         .radius(TAB_HEIGHT / 2.0)
         .hover_fill(theme::HOVER_FILL)
-        .help(name)
-        .on_press(move |window: &mut MainWindow| window.composer.emoticon_tab = Some(tab))
+        .help(package.name.as_str())
+        .on_press(move |window: &mut MainWindow| window.composer.emoticon_tab = Some(index))
         .child(face);
 
-    selected(button, tab == current)
+    selected(button, is_current)
 }
 
-/// 选中标签里的表情, 高度固定, 换标签时弹层不跳
-fn grid(window: &MainWindow, pane: PaneId, room_id: u64, shown: &Shown) -> El {
-    let width = WIDTH / f32::from(shown.columns);
-    let height = cell_height(shown, width);
+/// 表情包里的表情, 高度固定, 换标签时弹层不跳
+///
+/// B 站记了最近用过的表情时, 先放在常用下面, 再列出全部
+fn grid(
+    window: &MainWindow,
+    pane: PaneId,
+    room_id: u64,
+    index: usize,
+    package: &EmoticonPackage,
+) -> El {
+    let columns = columns(package);
+    let width = WIDTH / f32::from(columns);
+    let height = cell_height(package, columns, width);
+    let section = |name: &'static str, emoticons: &[Emoticon]| {
+        emoticons
+            .chunks(usize::from(columns))
+            .map(move |emoticons| {
+                let cells = emoticons
+                    .iter()
+                    .map(|emoticon| cell(window, pane, room_id, name, emoticon, width, height));
+                row().children(cells)
+            })
+            .collect::<Vec<_>>()
+    };
 
-    let rows = shown
-        .emoticons
-        .chunks(usize::from(shown.columns))
-        .map(|emoticons| {
-            let cells = emoticons
-                .iter()
-                .map(|emoticon| cell(window, pane, room_id, emoticon, width, height));
-            row().children(cells)
-        });
-
-    col()
-        .key(shown.key.as_str())
+    let content = col()
+        .key(format!("emoticons/package/{index}"))
         .w(WIDTH)
         .h(GRID_HEIGHT)
-        .scroll(ScrollSpec::default())
-        .children(rows)
+        .scroll(ScrollSpec::default());
+    if package.recently_used.is_empty() {
+        return content.children(section("all", &package.emoticons));
+    }
+
+    content
+        .child(heading("常用"))
+        .children(section("recent", &package.recently_used))
+        .child(heading("全部"))
+        .children(section("all", &package.emoticons))
+}
+
+/// 表情区域里分段的小标题
+fn heading(name: &str) -> El {
+    text(name)
+        .font(theme::TEXT_SMALL)
+        .color(theme::MUTED)
+        .px(CELL_PADDING)
+        .py(HEADING_PADDING)
 }
 
 /// 格子的高度: 通用表情是横向的, 格子矮一些; 其他是正方形
-fn cell_height(shown: &Shown, width: f32) -> f32 {
-    let is_official = shown
-        .emoticons
-        .first()
-        .is_some_and(|first| is_official(first));
-    if is_official && shown.columns == OFFICIAL_COLUMNS {
+fn cell_height(package: &EmoticonPackage, columns: u8, width: f32) -> f32 {
+    let is_official = package.emoticons.first().is_some_and(is_official);
+    if is_official && columns == OFFICIAL_COLUMNS {
         width * OFFICIAL_CELL_RATIO
     } else {
         width
@@ -404,25 +329,23 @@ fn cell_height(shown: &Shown, width: f32) -> f32 {
 }
 
 /// 一个表情: 文字表情点了写进输入框, 图片表情点了直接发送; 当前账号不能用的变暗
+///
+/// 同一个表情会同时出现在常用和全部里, `section` 用来区分它们的标识
 fn cell(
     window: &MainWindow,
     pane: PaneId,
     room_id: u64,
+    section: &str,
     emoticon: &Emoticon,
     width: f32,
     height: f32,
 ) -> El {
-    let picture = el()
-        .size(width - CELL_PADDING * 2.0, height - CELL_PADDING * 2.0)
-        .a11y_hidden();
-    let picture = match window
-        .pictures
-        .as_ref()
-        .and_then(|pictures| pictures.get(&emoticon.image_url))
-    {
-        Some(pixels) => picture.pixels_fit(pixels, SurfaceFit::Fit),
-        None => picture.radius(theme::RADIUS).fill(theme::HOVER_FILL),
-    };
+    let image = picture(
+        window,
+        &emoticon.image_url,
+        width - CELL_PADDING * 2.0,
+        height - CELL_PADDING * 2.0,
+    );
 
     let picked = emoticon.clone();
     let help = if emoticon.is_available {
@@ -430,7 +353,8 @@ fn cell(
     } else {
         format!("{} (暂时不能使用)", emoticon.name)
     };
-    let cell = pressable(row(), format!("emoticons/{}", emoticon.id), &emoticon.name)
+    let key = format!("emoticons/{section}/{}", emoticon.id);
+    let cell = pressable(row(), key, &emoticon.name)
         .size(width, height)
         .center()
         .radius(theme::RADIUS)
@@ -439,9 +363,23 @@ fn cell(
         .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
             window.pick_emoticon(pane, room_id, &picked, tx);
         })
-        .child(picture);
+        .child(image);
 
     disabled(cell, !emoticon.is_available)
+}
+
+/// 下载好的图片, 还没下载好时是灰色的占位
+fn picture(window: &MainWindow, url: &str, width: f32, height: f32) -> El {
+    let picture = el().size(width, height).a11y_hidden();
+
+    match window
+        .pictures
+        .as_ref()
+        .and_then(|pictures| pictures.get(url))
+    {
+        Some(pixels) => picture.pixels_fit(pixels, SurfaceFit::Fit),
+        None => picture.radius(theme::RADIUS).fill(theme::HOVER_FILL),
+    }
 }
 
 /// 没有表情可选时的说明
@@ -464,6 +402,7 @@ mod tests {
             id,
             name: format!("表情包{id}"),
             emoticons: Vec::new(),
+            recently_used: Vec::new(),
             cover_url: String::new(),
         }
     }
@@ -498,71 +437,27 @@ mod tests {
 
     #[test]
     fn official_cells_are_shorter_than_wide() {
-        let packages = [package_with("official_1")];
-        let shown = shown_package(&packages, 0);
-        assert!(cell_height(&shown, 80.0) < 80.0);
+        let package = package_with("official_1");
+        assert!(cell_height(&package, OFFICIAL_COLUMNS, 80.0) < 80.0);
     }
 
     #[test]
-    fn first_non_empty_package_is_shown_without_recent_emoticons() {
+    fn first_non_empty_package_is_shown_when_nothing_is_selected() {
         let packages = [package(1), package_with("emoji_1")];
-        assert_eq!(
-            current_tab(&packages, false, None),
-            Some(EmoticonTab::Package(1))
-        );
-    }
-
-    #[test]
-    fn recent_tab_is_shown_when_nothing_is_selected() {
-        let packages = [package_with("emoji_1")];
-        assert_eq!(
-            current_tab(&packages, true, None),
-            Some(EmoticonTab::Recent)
-        );
+        assert_eq!(current_package(&packages, None), Some(1));
     }
 
     /// 两个表情包编号一样时, 只有点过的那个是选中的
     #[test]
     fn packages_with_the_same_id_are_told_apart() {
         let packages = [package_with("emoji_1"), package_with("emoji_2")];
-        assert_eq!(
-            current_tab(&packages, false, Some(EmoticonTab::Package(1))),
-            Some(EmoticonTab::Package(1))
-        );
+        assert_eq!(current_package(&packages, Some(1)), Some(1));
     }
 
     /// 换了直播间, 选过的表情包不在了
     #[test]
     fn missing_selection_falls_back_to_the_first_package() {
         let packages = [package_with("emoji_1")];
-        assert_eq!(
-            current_tab(&packages, false, Some(EmoticonTab::Package(9))),
-            Some(EmoticonTab::Package(0))
-        );
-    }
-
-    #[test]
-    fn sent_emoticon_moves_to_the_front_of_recent() {
-        let mut recent = vec!["a".to_owned(), "b".to_owned()];
-        remember_recent(&mut recent, "b");
-        assert_eq!(recent, ["b", "a"]);
-    }
-
-    #[test]
-    fn recent_keeps_a_limited_number_of_emoticons() {
-        let mut recent = Vec::new();
-        (0..RECENT_LIMIT + 3).for_each(|index| remember_recent(&mut recent, &index.to_string()));
-        assert_eq!(recent.len(), RECENT_LIMIT);
-    }
-
-    #[test]
-    fn recent_skips_emoticons_this_room_does_not_have() {
-        let packages = [package_with("emoji_1")];
-        let recent = ["room_9".to_owned(), "emoji_1".to_owned()];
-        let ids: Vec<_> = recent_emoticons(&packages, &recent)
-            .iter()
-            .map(|emoticon| emoticon.id.as_str())
-            .collect();
-        assert_eq!(ids, ["emoji_1"]);
+        assert_eq!(current_package(&packages, Some(9)), Some(0));
     }
 }

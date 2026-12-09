@@ -72,9 +72,6 @@ pub(crate) struct Session {
 
     /// 换到更小的布局时放不下的直播间
     pub(crate) parked: Vec<u64>,
-
-    /// 最近发过的表情的标识, 最近的在前
-    pub(crate) recent_emoticons: Vec<String>,
 }
 
 /// 添加过的直播间和它的设置
