@@ -1,11 +1,19 @@
 use blm_layout::PaneId;
 use blm_ui::{icons, theme};
-use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, text};
+use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
 use super::rearrange::Gesture;
 use super::search::Purpose;
-use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, composer, controls, rearrange};
+use super::{
+    MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, composer, controls, rearrange,
+};
 use crate::live::{Live, Playback};
+
+/// 主播头像的大小
+const AVATAR: f32 = 24.0;
+
+/// 名字后面渐变的不透明度
+const SHADE: f32 = 0.75;
 
 /// 空窗格里加号的大小
 const EMPTY_ICON: f32 = 24.0;
@@ -47,7 +55,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Optio
 
     let is_dragged = matches!(window.gesture, Some(Gesture::Move { source, .. }) if source == pane);
     let content = match window.panes.get(pane) {
-        Some(live) => live_view(window, pane, live, frame),
+        Some(live) => live_view(window, pane, live, frame, size.0),
         None => empty_view(pane),
     };
     let titlebar = (frame.y < 1.0).then(|| {
@@ -118,7 +126,13 @@ fn empty_view(pane: PaneId) -> El {
 }
 
 /// 有直播的窗格, 包括画面上的所有控件
-fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame) -> El {
+fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_width: f32) -> El {
+    let reserved = if window.is_near_top {
+        covered_by_caption(frame, page_width)
+    } else {
+        0.0
+    };
+
     let picture = live.surface().map(|surface| {
         el().key("picture")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -152,6 +166,8 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame) -> El
             });
         })
         .children(picture)
+        // 弹幕放在名字后面, 画在名字上面, 名字不会挡住弹幕
+        .child(info_view(window, live, reserved))
         .child(danmaku)
         .children(status_view(&live.playback))
         .child(controls::view(window, pane, live, frame.width))
@@ -161,6 +177,64 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame) -> El
 /// 窗格和它弹出的面板共用一个悬停状态, 鼠标移到面板上时控件不消失
 pub(super) fn hover_group(pane: PaneId) -> String {
     format!("pane/{pane:?}")
+}
+
+/// 顶部胶囊盖住窗格顶部多宽, 从胶囊左边缘算到窗格右边缘
+///
+/// 名字从左往右排, 所以只要右边让出这么多; 不在第一行或者横向没有重叠时为 0
+fn covered_by_caption(frame: Frame, page_width: f32) -> f32 {
+    let (left, right) = caption::span(page_width);
+    let frame_right = frame.x + frame.width;
+    if frame.y >= 1.0 || frame_right <= left || frame.x >= right {
+        return 0.0;
+    }
+
+    (frame_right - left).min(frame.width)
+}
+
+/// 顶部的主播头像, 名字和标题, 鼠标在窗格上时显示
+///
+/// `reserved` 是右边给顶部胶囊让出的宽度
+fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
+    let Some(room) = &live.room else {
+        return el();
+    };
+
+    row()
+        .key("info")
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .center_y()
+        .gap(8.0)
+        .pl(10.0)
+        .pr(10.0 + reserved)
+        .pt(8.0)
+        .pb(20.0)
+        .gradient(Color::BLACK.alpha(SHADE), Color::TRANSPARENT)
+        .group_opacity(
+            0.0,
+            if window.auto_hide.is_hidden() {
+                0.0
+            } else {
+                1.0
+            },
+        )
+        .hover_motion(theme::ENTER, theme::EXIT)
+        .opacity_motion(theme::ENTER)
+        .child(window.avatar(room, AVATAR))
+        .child(
+            text(room.name.as_str())
+                .font(theme::TEXT_STRONG)
+                .color(theme::FOREGROUND)
+                .nowrap(),
+        )
+        .child(
+            text(room.title.as_str())
+                .font(theme::TEXT_SMALL)
+                .color(theme::FOCUS)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
 }
 
 /// 盖在画面上的播放状态, 正常播放时没有
@@ -200,4 +274,39 @@ fn status_view(playback: &Playback) -> Option<El> {
 )]
 fn pixels(points: f32, scale: f32) -> u32 {
     (points * scale).round().max(0.0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 第一行的窗格, 宽 400
+    fn top(x: f32) -> Frame {
+        Frame {
+            x,
+            y: 0.0,
+            width: 400.0,
+            height: 300.0,
+        }
+    }
+
+    #[test]
+    fn pane_left_of_the_caption_keeps_its_full_width() {
+        assert_eq!(covered_by_caption(top(0.0), 1600.0), 0.0);
+    }
+
+    #[test]
+    fn pane_under_the_caption_gives_way_from_its_left_edge() {
+        let (left, _) = caption::span(1600.0);
+        assert_eq!(covered_by_caption(top(600.0), 1600.0), 1000.0 - left);
+    }
+
+    #[test]
+    fn pane_below_the_first_row_is_not_covered() {
+        let frame = Frame {
+            y: 300.0,
+            ..top(600.0)
+        };
+        assert_eq!(covered_by_caption(frame, 1600.0), 0.0);
+    }
 }

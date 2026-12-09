@@ -19,6 +19,9 @@ const DIVIDER_HEIGHT: f32 = 18.0;
 /// 账号头像的大小
 const AVATAR: f32 = 26.0;
 
+/// 胶囊里按钮的数量, 不算竖线
+const BUTTONS: u8 = 8;
+
 /// 生成顶部的按钮: 左边是搜索, 调音台和账号, 右边是窗口按钮
 ///
 /// 鼠标靠近顶部, 或者没有直播时显示
@@ -79,6 +82,21 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .pt(MARGIN)
         .on_hover_change(|window: &mut MainWindow, is_inside, _| window.is_near_top = is_inside)
         .child(buttons)
+}
+
+/// 胶囊在页面里的左右边缘, 胶囊水平居中
+///
+/// 窗格顶部的名字要给它让出位置
+pub(super) fn span(page_width: f32) -> (f32, f32) {
+    let buttons = f32::from(BUTTONS);
+    // 按钮和竖线之间都有间隔
+    let width = buttons * theme::ICON_BUTTON
+        + DIVIDER_WIDTH
+        + buttons * theme::CAPSULE_GAP
+        + theme::CAPSULE_PADDING * 2.0;
+    let left = (page_width - width) / 2.0;
+
+    (left, left + width)
 }
 
 /// 默认账号的头像, 没有登录时是人形图标
