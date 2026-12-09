@@ -162,10 +162,10 @@ fn runtime_with_live() -> Runtime<MainWindow> {
 }
 
 #[test]
-fn layouts_open_as_a_modal_from_the_top_buttons() {
+fn layouts_open_under_the_top_button() {
     let mut runtime = runtime();
     runtime.click("caption/layout");
-    assert_eq!(runtime.state.overlay, Some(Overlay::Layouts));
+    assert_eq!(runtime.state.overlay, Some(Overlay::Layouts { at: None }));
 }
 
 #[test]

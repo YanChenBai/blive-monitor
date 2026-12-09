@@ -41,9 +41,8 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .child(el().w(1.0).h_full().fill(theme::HOVER_RIM));
 
     let maximize = if is_maximized { "还原" } else { "最大化" };
-    let layout = icon_button("caption/layout", &icons::LAYOUT, "窗格布局").on_press_tx(
-        |window: &mut MainWindow, tx: &mut Tx| window.open_at_press(tx, MainWindow::open_layouts),
-    );
+    let layout = icon_button("caption/layout", &icons::LAYOUT, "窗格布局")
+        .on_press(|window: &mut MainWindow| window.open_layouts(None));
     let pin_label = if window.is_on_top {
         "取消置顶"
     } else {
@@ -60,7 +59,8 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .hover_fill(theme::CLOSE)
         .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.close_window());
 
-    let is_choosing_layout = matches!(window.overlay, Some(Overlay::Layouts));
+    // 布局弹层挂在按钮下面, 打开时按钮不能消失
+    let is_choosing_layout = matches!(window.overlay, Some(Overlay::Layouts { at: None }));
     let is_visible = window.is_near_top || is_choosing_layout || window.panes.is_empty();
     let buttons = [
         search, mixer, account, divider, layout, pin, minimize, maximize, close,

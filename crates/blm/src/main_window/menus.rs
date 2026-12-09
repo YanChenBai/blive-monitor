@@ -1,9 +1,9 @@
 use blm_layout::{Layout, MAX_PANES, PaneId, Preset, Rect, Side};
 use blm_ui::{
-    Origin, disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, modal_from,
-    popover, pressable, selected, theme,
+    disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, popover, pressable,
+    selected, theme,
 };
-use rune::{Align, Color, El, Tx, col, el, row};
+use rune::{Align, Color, El, col, el, row};
 
 use super::search::Purpose;
 use super::{MainWindow, Overlay};
@@ -51,9 +51,8 @@ pub(super) fn pane_menu(window: &MainWindow, pane: PaneId, x: f32, y: f32) -> Ve
         Some(live) => live_items(window, pane, live),
         None => empty_items(window, pane),
     };
-    let layouts = menu_item("menu/layouts", &icons::LAYOUT, "窗格布局").on_press_tx(
-        |window: &mut MainWindow, tx: &mut Tx| window.open_at_press(tx, MainWindow::open_layouts),
-    );
+    let layouts = menu_item("menu/layouts", &icons::LAYOUT, "窗格布局")
+        .on_press(move |window: &mut MainWindow| window.open_layouts(Some((x, y))));
     let items = items
         .into_iter()
         .chain([menu_separator()])
@@ -165,18 +164,18 @@ fn action(
 }
 
 impl MainWindow {
-    /// 打开选择布局的模态框
-    pub(super) fn open_layouts(&mut self) {
+    /// 打开选择布局的弹层, `at` 见 [`Overlay::Layouts`]
+    pub(super) fn open_layouts(&mut self, at: Option<(f32, f32)>) {
         self.flyout.close();
-        self.overlay = Some(Overlay::Layouts);
-        self.modal_origin = Origin::CENTER;
+        self.overlay = Some(Overlay::Layouts { at });
     }
 }
 
-/// 选择窗格布局的模态框, 选了立即生效但不关闭, 方便对比
+/// 选择窗格布局的弹层, 选了立即生效但不关闭, 方便对比
 ///
+/// 用弹层而不是模态框: 模态框会遮住窗格, 看不到布局的变化.
 /// 现在的布局正好是某个预设时, 标出那一个
-pub(super) fn layouts(window: &MainWindow) -> [El; 2] {
+pub(super) fn layouts(window: &MainWindow, at: Option<(f32, f32)>) -> Vec<El> {
     let current = window.panes.layout();
     let rows = PRESETS.chunks(PRESETS_PER_ROW).map(|presets| {
         row()
@@ -187,13 +186,17 @@ pub(super) fn layouts(window: &MainWindow) -> [El; 2] {
     });
     let content = col().gap(THUMBNAIL_GAP).children(rows);
 
-    modal_from(
-        "layouts",
-        "窗格布局",
-        content,
-        window.modal_origin,
-        MainWindow::close_overlay,
-    )
+    match at {
+        Some((x, y)) => at_point("layouts", x, y, content),
+        None => vec![popover(
+            "layouts",
+            "caption/layout",
+            rune::Side::Bottom,
+            Align::Center,
+            content,
+            MainWindow::close_overlay,
+        )],
+    }
 }
 
 /// 一种布局的缩略图, 按实际比例画出每个窗格

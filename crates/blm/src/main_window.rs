@@ -206,8 +206,11 @@ enum Overlay {
         y: f32,
     },
 
-    /// 选择窗格布局的模态框
-    Layouts,
+    /// 选择窗格布局的弹层, 不遮住窗格, 选了能直接看到变化
+    Layouts {
+        /// 从右键菜单打开时跟着菜单的位置, 为空时挂在顶部的布局按钮下面
+        at: Option<(f32, f32)>,
+    },
 }
 
 /// 短暂显示的提示
@@ -588,7 +591,7 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
             .flatten()
             .collect(),
         Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
-        Some(Overlay::Layouts) => menus::layouts(window).into(),
+        Some(Overlay::Layouts { at }) => menus::layouts(window, at),
     }
 }
 
