@@ -103,12 +103,9 @@ fn handle_drag(window: &mut MainWindow, divider: Divider, drag: &mut Drag, tx: &
             };
             move_to(window, divider, drag.data + travel);
 
+            // 越过能到的最远位置时预览合并; 线停在最远处继续跟手, 不跳回原处
             let point = window.page_point(drag.window_point());
             window.gesture = merge(window, divider, drag.data + travel, point);
-            // 合并时其他行保持原来的大小, 所以先把线放回去
-            if window.gesture.is_some() {
-                move_to(window, divider, drag.data);
-            }
         }
         Phase::Up => {
             let gesture = window.gesture.take();
