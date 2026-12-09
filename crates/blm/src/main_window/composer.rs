@@ -60,6 +60,9 @@ pub(super) struct Composer {
     /// 正在查询表情
     pub(super) emoticon_requests: HashMap<u64, Task>,
 
+    /// 表情弹层里选中的表情包, 没选过时显示第一个
+    pub(super) emoticon_tab: Option<u64>,
+
     /// 正在输入的窗格, 这时控件不隐藏
     focused: Option<PaneId>,
 }

@@ -33,7 +33,7 @@ use crate::background::{Message, Services, Task};
 use crate::library::Library;
 use crate::live::{DanmakuLayer, Live, LiveId, LiveMessage, MasterVolume};
 use crate::panes::Panes;
-use crate::pictures::Pictures;
+use crate::pictures::{Pictures, Shape};
 use crate::saved::{self, Loaded, Saved, SavedWindow, Saver};
 
 /// 第一次打开时的窗口大小
@@ -390,12 +390,12 @@ impl MainWindow {
             }
             LiveMessage::Event(LiveEvent::Danmaku(danmaku)) => {
                 for url in DanmakuLayer::image_urls(danmaku) {
-                    self.request_picture(url);
+                    self.request_image(url);
                 }
             }
             LiveMessage::Event(LiveEvent::Gift(gift)) => {
                 if let Some(url) = &gift.image_url {
-                    self.request_picture(url);
+                    self.request_image(url);
                 }
             }
             _ => {}
@@ -407,7 +407,7 @@ impl MainWindow {
     fn receive_rooms(&mut self, rooms: Vec<Room>) {
         if let (Some(pictures), Some(services)) = (&mut self.pictures, &self.services) {
             for room in &rooms {
-                pictures.request(&room.avatar_url, services);
+                pictures.request(&room.avatar_url, Shape::Square, services);
             }
         }
         self.library.update(rooms);
@@ -430,8 +430,18 @@ impl MainWindow {
 
     /// 下载头像, 已经有了时什么也不做
     fn request_picture(&mut self, url: &str) {
+        self.request_shaped(url, Shape::Square);
+    }
+
+    /// 下载表情或礼物图片, 保持原来的比例
+    fn request_image(&mut self, url: &str) {
+        self.request_shaped(url, Shape::KeepRatio);
+    }
+
+    /// 按指定的方式下载图片, 已经有了时什么也不做
+    fn request_shaped(&mut self, url: &str, shape: Shape) {
         if let (Some(pictures), Some(services)) = (&mut self.pictures, &self.services) {
-            pictures.request(url, services);
+            pictures.request(url, shape, services);
         }
     }
 

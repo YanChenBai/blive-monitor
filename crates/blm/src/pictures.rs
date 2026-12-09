@@ -10,6 +10,21 @@ use crate::background::{Message, Services, Task};
 /// 界面上最大 32, 按三倍缩放留够
 const AVATAR_PIXELS: u32 = 96;
 
+/// 表情和礼物图片的像素高度
+///
+/// 大表情在界面上最高约 50, 按两倍多缩放留够
+const IMAGE_PIXELS: u32 = 128;
+
+/// 怎样缩小图片
+#[derive(Clone, Copy)]
+pub(crate) enum Shape {
+    /// 裁成正方形, 用于头像
+    Square,
+
+    /// 按高度缩放, 保持原来的比例, 用于表情和礼物
+    KeepRatio,
+}
+
 /// 已经请求过的头像
 pub(crate) struct Pictures {
     /// 在后台解码并保存图片
@@ -43,8 +58,8 @@ impl Pictures {
         }
     }
 
-    /// 还没有下载过时开始下载头像
-    pub(crate) fn request(&mut self, url: &str, services: &Services) {
+    /// 还没有下载过时开始下载
+    pub(crate) fn request(&mut self, url: &str, shape: Shape, services: &Services) {
         if url.is_empty() || self.pictures.contains_key(url) {
             return;
         }
@@ -53,7 +68,10 @@ impl Pictures {
         let outbox = services.background.outbox();
         let address = url.to_owned();
         let task = services.background.spawn(async move {
-            let result = client.picture(&address, AVATAR_PIXELS, AVATAR_PIXELS).await;
+            let result = match shape {
+                Shape::Square => client.picture(&address, AVATAR_PIXELS, AVATAR_PIXELS).await,
+                Shape::KeepRatio => client.picture_by_height(&address, IMAGE_PIXELS).await,
+            };
             outbox.send(Message::Picture(address, result));
         });
         self.pictures
