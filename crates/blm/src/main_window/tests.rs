@@ -288,46 +288,57 @@ fn runtime_with_room() -> Runtime<MainWindow> {
     runtime
 }
 
-/// 打开第一个窗格的输入框
-fn open_composer(runtime: &mut Runtime<MainWindow>) {
+/// 第一个窗格里输入框的标识
+fn composer_input(runtime: &Runtime<MainWindow>) -> String {
+    format!("composer/{:?}/input", first_pane(runtime))
+}
+
+/// 把焦点放到第一个窗格的输入框
+fn focus_composer(runtime: &mut Runtime<MainWindow>) {
     let pane = first_pane(runtime);
-    runtime.update(|window, tx| window.open_composer(pane, tx));
-    runtime.settle_all();
+    runtime.update(|window, tx| window.focus_composer(pane, tx));
     runtime.frame(0.016);
 }
 
 #[test]
-fn composer_needs_an_account() {
-    let mut runtime = runtime_with_room();
-    open_composer(&mut runtime);
-    assert!(runtime.find("composer").is_none());
+fn composer_asks_to_log_in_without_an_account() {
+    let runtime = runtime_with_room();
+    let login = format!("composer/{:?}/login", first_pane(&runtime));
+    assert!(runtime.find(&login).is_some());
 }
 
 #[test]
-fn composer_opens_above_the_controls() {
+fn composer_stays_in_the_controls_without_clicking() {
     let mut runtime = runtime_with_room();
     sign_in(&mut runtime, 1);
-    open_composer(&mut runtime);
-    assert!(runtime.find("composer").is_some());
+    assert!(runtime.find(&composer_input(&runtime)).is_some());
 }
 
-/// Esc 收起输入框, 再打开时没发的文字还在
+/// Esc 离开输入框, 没发的文字还在
 #[test]
-fn escape_closes_the_composer_and_keeps_the_draft() {
+fn escape_leaves_the_composer_and_keeps_the_draft() {
     let mut runtime = runtime_with_room();
     sign_in(&mut runtime, 1);
-    open_composer(&mut runtime);
+    focus_composer(&mut runtime);
     runtime.paste("你好");
     runtime.frame(0.016);
 
     press(&mut runtime, Key::Escape);
-    assert!(runtime.find("composer").is_none());
-    open_composer(&mut runtime);
-    assert_eq!(runtime.state.composer.edit.text, "你好");
+    assert_eq!(runtime.state.composer.draft(1), Some("你好"));
 }
 
 #[test]
-fn enter_over_a_pane_opens_the_composer() {
+fn escape_unfocuses_the_composer() {
+    let mut runtime = runtime_with_room();
+    sign_in(&mut runtime, 1);
+    focus_composer(&mut runtime);
+
+    press(&mut runtime, Key::Escape);
+    assert!(!runtime.state.composer.is_focused());
+}
+
+#[test]
+fn enter_over_a_pane_focuses_the_composer() {
     let mut runtime = runtime_with_room();
     sign_in(&mut runtime, 1);
     let pane = first_pane(&runtime);
@@ -337,7 +348,6 @@ fn enter_over_a_pane_opens_the_composer() {
         mods: Mods::default(),
     };
     runtime.update_if(|window, tx| window.handle_key(&enter, tx));
-    runtime.settle_all();
     runtime.frame(0.016);
-    assert!(runtime.find("composer").is_some());
+    assert!(runtime.state.composer.is_focused());
 }

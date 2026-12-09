@@ -3,6 +3,7 @@ mod caption;
 mod composer;
 mod controls;
 mod divider;
+mod emoticons;
 mod flyout;
 mod menus;
 mod mixer;
@@ -206,6 +207,15 @@ enum Overlay {
         y: f32,
     },
 
+    /// 选表情的弹层
+    Emoticons {
+        /// 表情按钮所在的窗格
+        pane: PaneId,
+
+        /// 发给哪个直播间, 真实房间号
+        room_id: u64,
+    },
+
     /// 选择窗格布局的弹层, 不遮住窗格, 选了能直接看到变化
     Layouts {
         /// 从右键菜单打开时跟着菜单的位置, 为空时挂在顶部的布局按钮下面
@@ -299,7 +309,7 @@ impl MainWindow {
         let can_hide = self.overlay.is_none()
             && self.gesture.is_none()
             && !self.flyout.is_open()
-            && !self.composer.is_open();
+            && !self.composer.is_focused();
         if self.hovered.is_some() && self.auto_hide.poll(seconds, can_hide) {
             // 不是由操作直接引起的改变默认没有动画
             tx.animated();
@@ -341,7 +351,12 @@ impl MainWindow {
                 Message::Login(id, result) => self.receive_login(id, result, tx),
                 Message::AccountChecked(id, result) => self.receive_account_check(id, result),
                 Message::DanmakuLimit(room_id, result) => self.receive_limit(room_id, result),
-                Message::DanmakuSent(room_id, result) => self.receive_sent(room_id, result, tx),
+                Message::DanmakuSent(room_id, danmaku, result) => {
+                    self.receive_sent(room_id, danmaku, result, tx);
+                }
+                Message::Emoticons(room_id, result) => {
+                    self.receive_emoticons(room_id, result, tx);
+                }
             }
         }
 
@@ -404,7 +419,7 @@ impl MainWindow {
                 let Some(pane) = self.hovered else {
                     return false;
                 };
-                self.open_composer(pane, tx);
+                self.focus_composer(pane, tx);
                 true
             }
             Key::Command('k') => {
@@ -591,6 +606,9 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
             .flatten()
             .collect(),
         Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
+        Some(Overlay::Emoticons { pane, room_id }) => {
+            vec![emoticons::view(window, pane, room_id)]
+        }
         Some(Overlay::Layouts { at }) => menus::layouts(window, at),
     }
 }

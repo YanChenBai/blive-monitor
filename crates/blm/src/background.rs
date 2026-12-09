@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::mpsc;
 
 use anyhow::Context;
-use blm_api::{Account, ApiError, Client, Credential, Room};
+use blm_api::{Account, ApiError, Client, Credential, EmoticonPackage, Message as Danmaku, Room};
 use rune::Waker;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
@@ -34,8 +34,11 @@ pub(crate) enum Message {
     /// 真实房间号和弹幕字数上限
     DanmakuLimit(u64, Result<usize, ApiError>),
 
-    /// 真实房间号和弹幕的发送结果
-    DanmakuSent(u64, Result<(), ApiError>),
+    /// 真实房间号, 发出的弹幕和发送结果
+    DanmakuSent(u64, Danmaku, Result<(), ApiError>),
+
+    /// 真实房间号和当前账号在那里能用的表情
+    Emoticons(u64, Result<Vec<EmoticonPackage>, ApiError>),
 }
 
 /// 各个直播共用的接口和后台任务

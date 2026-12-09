@@ -5,7 +5,7 @@ use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
 use rune::{El, Tx, row, spacer};
 
 use super::flyout::{self, Kind};
-use super::{MainWindow, pane};
+use super::{MainWindow, composer, pane};
 use crate::live::{Live, Playback};
 
 /// 窗格比这窄时不显示开播时长
@@ -66,7 +66,7 @@ impl AutoHide {
 
 /// 生成控制条
 ///
-/// 左边是播放控制, 右边是声音, 弹幕和清晰度
+/// 左边是播放控制, 中间是发弹幕的输入框, 右边是声音, 弹幕和清晰度
 ///
 /// `width` 是窗格的宽度
 pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -> El {
@@ -77,14 +77,13 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
     let playback = [pause_button(pane, live), refresh_button(pane)]
         .into_iter()
         .chain(time);
-    let settings = [
-        compose_button(pane),
-        volume_button(pane, live),
-        danmaku_button(pane, live),
-    ]
-    .into_iter()
-    .chain(quality_button(pane, live));
+    let settings = [volume_button(pane, live), danmaku_button(pane, live)]
+        .into_iter()
+        .chain(quality_button(pane, live));
 
+    let input = composer::view(window, pane, live, width);
+    // 正在输入时一直显示, 鼠标移开也不消失
+    let is_typing = window.composer.is_focused_in(pane);
     let shown = if window.auto_hide.is_hidden { 0.0 } else { 1.0 };
     let on_controls = |window: &mut MainWindow, is_inside, _: &mut Tx| {
         window.auto_hide.is_on_controls = is_inside;
@@ -96,10 +95,13 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .h(HEIGHT)
         .items_end()
         .padding(MARGIN)
-        .group_opacity(0.0, shown)
+        .gap(MARGIN)
+        .group_opacity(if is_typing { 1.0 } else { 0.0 }, shown)
         .hover_motion(theme::ENTER, theme::EXIT)
         .opacity_motion(theme::ENTER)
         .child(capsule(key(pane, "playback"), playback).on_hover_change(on_controls))
+        .child(spacer())
+        .children(input.map(|input| input.on_hover_change(on_controls)))
         .child(spacer())
         .child(capsule(key(pane, "settings"), settings).on_hover_change(on_controls))
 }
@@ -124,12 +126,6 @@ fn refresh_button(pane: PaneId) -> El {
             window.with_live(pane, Live::refresh);
         },
     )
-}
-
-/// 打开发弹幕的输入框, 没有登录时打开登录窗口
-fn compose_button(pane: PaneId) -> El {
-    icon_button(key(pane, "compose"), &icons::COMPOSE, "发弹幕 (Enter)")
-        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| window.open_composer(pane, tx))
 }
 
 /// 点击静音, 滚轮调音量, 悬停显示滑条
