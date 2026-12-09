@@ -28,8 +28,12 @@ const CAPSULE_WIDTH: f32 = theme::ICON_BUTTON * BUTTON_COUNT
     + theme::CAPSULE_GAP * BUTTON_COUNT
     + theme::CAPSULE_PADDING * 2.0;
 
-/// 顶部按钮占用的宽度, 右上角窗格的名字要让开
-pub(super) const WIDTH: f32 = CAPSULE_WIDTH + MARGIN * 2.0;
+/// 胶囊在窗口里占的横向范围, 包括两边的空白, 下面窗格的名字要让开
+pub(super) fn span(window_width: f32) -> (f32, f32) {
+    let left = (window_width - CAPSULE_WIDTH) / 2.0 - MARGIN;
+
+    (left, left + CAPSULE_WIDTH + MARGIN * 2.0)
+}
 
 /// 生成顶部的按钮: 左边是搜索, 调音台和账号, 右边是窗口按钮
 ///
@@ -53,14 +57,8 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .child(el().w(1.0).h_full().fill(theme::HOVER_RIM));
 
     let maximize = if is_maximized { "还原" } else { "最大化" };
-    let layout = icon_button("caption/layout", &icons::LAYOUT, "窗格布局").on_press(
-        |window: &mut MainWindow| {
-            window.overlay = Some(Overlay::Layouts {
-                // 放不下时弹层换到点的左边, 正好和胶囊右边缘对齐
-                x: window.size.0 - MARGIN,
-                y: MARGIN + theme::CAPSULE,
-            });
-        },
+    let layout = icon_button("caption/layout", &icons::LAYOUT, "窗格布局").on_press_tx(
+        |window: &mut MainWindow, tx: &mut Tx| window.open_at_press(tx, MainWindow::open_layouts),
     );
     let pin_label = if window.is_on_top {
         "取消置顶"
@@ -78,13 +76,12 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .hover_fill(theme::CLOSE)
         .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.close_window());
 
-    let is_choosing_layout = matches!(window.overlay, Some(Overlay::Layouts { .. }));
+    let is_choosing_layout = matches!(window.overlay, Some(Overlay::Layouts));
     let is_visible = window.is_near_top || is_choosing_layout || window.panes.is_empty();
     let buttons = [
         search, mixer, account, divider, layout, pin, minimize, maximize, close,
     ];
     let buttons = capsule("caption/buttons", buttons)
-        .pin(None, Some(MARGIN), Some(MARGIN), None)
         .opacity(if is_visible { 1.0 } else { 0.0 })
         .opacity_motion(theme::ENTER);
 
@@ -93,6 +90,9 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .key("caption")
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(REVEAL_HEIGHT)
+        .justify_center()
+        .items_start()
+        .pt(MARGIN)
         .on_hover_change(|window: &mut MainWindow, is_inside, _| window.is_near_top = is_inside)
         .child(buttons)
 }

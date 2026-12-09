@@ -125,9 +125,8 @@ fn empty_view(pane: PaneId) -> El {
 
 /// 有直播的窗格, 包括画面上的所有控件
 fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_width: f32) -> El {
-    let is_corner = frame.y < 1.0 && frame.x + frame.width > page_width - 1.0;
-    let reserved = if is_corner && window.is_near_top {
-        caption::WIDTH
+    let reserved = if window.is_near_top {
+        covered_by_caption(frame, page_width)
     } else {
         0.0
     };
@@ -176,9 +175,22 @@ pub(super) fn hover_group(pane: PaneId) -> String {
     format!("pane/{pane:?}")
 }
 
+/// 顶部胶囊盖住窗格顶部多宽, 从胶囊左边缘算到窗格右边缘
+///
+/// 名字从左往右排, 所以只要右边让出这么多; 不在第一行或者横向没有重叠时为 0
+fn covered_by_caption(frame: Frame, page_width: f32) -> f32 {
+    let (left, right) = caption::span(page_width);
+    let frame_right = frame.x + frame.width;
+    if frame.y >= 1.0 || frame_right <= left || frame.x >= right {
+        return 0.0;
+    }
+
+    (frame_right - left).min(frame.width)
+}
+
 /// 顶部的主播头像, 名字和标题
 ///
-/// `reserved` 是给窗口按钮让出的宽度
+/// `reserved` 是右边给顶部胶囊让出的宽度
 fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
     let Some(room) = &live.room else {
         return el();
@@ -250,4 +262,39 @@ fn status_view(playback: &Playback) -> Option<El> {
 )]
 fn pixels(points: f32, scale: f32) -> u32 {
     (points * scale).round().max(0.0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 第一行的窗格, 宽 400
+    fn top(x: f32) -> Frame {
+        Frame {
+            x,
+            y: 0.0,
+            width: 400.0,
+            height: 300.0,
+        }
+    }
+
+    #[test]
+    fn pane_left_of_the_caption_keeps_its_full_width() {
+        assert_eq!(covered_by_caption(top(0.0), 1600.0), 0.0);
+    }
+
+    #[test]
+    fn pane_under_the_caption_gives_way_from_its_left_edge() {
+        let (left, _) = caption::span(1600.0);
+        assert_eq!(covered_by_caption(top(600.0), 1600.0), 1000.0 - left);
+    }
+
+    #[test]
+    fn pane_below_the_first_row_is_not_covered() {
+        let frame = Frame {
+            y: 300.0,
+            ..top(600.0)
+        };
+        assert_eq!(covered_by_caption(frame, 1600.0), 0.0);
+    }
 }

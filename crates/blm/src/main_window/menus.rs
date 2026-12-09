@@ -1,9 +1,9 @@
 use blm_layout::{Layout, MAX_PANES, PaneId, Preset, Side};
 use blm_ui::{
-    disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, popover, pressable,
-    theme,
+    Origin, disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, modal_from,
+    popover, pressable, theme,
 };
-use rune::{Align, Color, El, el, row};
+use rune::{Align, Color, El, Tx, col, el, row};
 
 use super::search::Purpose;
 use super::{MainWindow, Overlay};
@@ -27,14 +27,20 @@ const PRESETS: [(Preset, &str); 8] = [
 /// 每行显示多少个缩略图
 const PRESETS_PER_ROW: usize = 4;
 
-/// 缩略图的宽高
-const THUMBNAIL: (f32, f32) = (64.0, 36.0);
+/// 缩略图里画面的宽高
+const THUMBNAIL: (f32, f32) = (96.0, 54.0);
 
 /// 缩略图四周的空白
-const THUMBNAIL_PADDING: f32 = 6.0;
+const THUMBNAIL_PADDING: f32 = 8.0;
 
-/// 缩略图里窗格的圆角
-const CELL_RADIUS: f32 = 3.0;
+/// 缩略图之间的距离
+const THUMBNAIL_GAP: f32 = 4.0;
+
+/// 缩略图里窗格之间的缝
+const CELL_GAP: f32 = 3.0;
+
+/// 缩略图里窗格的圆角, 和缩略图的圆角同心
+const CELL_RADIUS: f32 = theme::RADIUS - THUMBNAIL_PADDING;
 
 /// 窗格的右键菜单, 内容随窗格是否为空而不同
 pub(super) fn pane_menu(window: &MainWindow, pane: PaneId, x: f32, y: f32) -> Vec<El> {
@@ -42,8 +48,9 @@ pub(super) fn pane_menu(window: &MainWindow, pane: PaneId, x: f32, y: f32) -> Ve
         Some(live) => live_items(window, pane, live),
         None => empty_items(window, pane),
     };
-    let layouts = menu_item("menu/layouts", &icons::LAYOUT, "窗格布局")
-        .on_press(move |window: &mut MainWindow| window.overlay = Some(Overlay::Layouts { x, y }));
+    let layouts = menu_item("menu/layouts", &icons::LAYOUT, "窗格布局").on_press_tx(
+        |window: &mut MainWindow, tx: &mut Tx| window.open_at_press(tx, MainWindow::open_layouts),
+    );
     let items = items
         .into_iter()
         .chain([menu_separator()])
@@ -154,49 +161,70 @@ fn action(
     })
 }
 
-/// 预设布局的缩略图, 选了立即生效但不关闭
-pub(super) fn layouts(x: f32, y: f32) -> Vec<El> {
+impl MainWindow {
+    /// 打开选择布局的模态框
+    pub(super) fn open_layouts(&mut self) {
+        self.flyout.close();
+        self.overlay = Some(Overlay::Layouts);
+        self.modal_origin = Origin::CENTER;
+    }
+}
+
+/// 选择窗格布局的模态框, 选了立即生效但不关闭, 方便对比
+pub(super) fn layouts(window: &MainWindow) -> [El; 2] {
     let rows = PRESETS.chunks(PRESETS_PER_ROW).map(|presets| {
-        row().children(
+        row().gap(THUMBNAIL_GAP).children(
             presets
                 .iter()
                 .map(|(preset, label)| thumbnail(*preset, label)),
         )
     });
+    let content = col().gap(THUMBNAIL_GAP).children(rows);
 
-    at_point("layouts", x, y, menu_panel("窗格布局", rows))
+    modal_from(
+        "layouts",
+        "窗格布局",
+        content,
+        window.modal_origin,
+        MainWindow::close_overlay,
+    )
 }
 
 /// 一种布局的缩略图, 按实际比例画出每个窗格
+///
+/// 窗格之间留出同样宽的缝, 最外圈的窗格和缩略图边缘的距离四边相同
 fn thumbnail(preset: Preset, label: &str) -> El {
     let layout = Layout::preset(preset);
+    let (width, height) = THUMBNAIL;
     let cells = layout.panes().iter().filter_map(|pane| {
         let rect = layout.rect(pane.id())?;
-        let (width, height) = THUMBNAIL;
+        // 每个窗格四边各缩进半条缝, 画面边缘也缩进半条, 外圈就和内部的缝一致
+        let x = rect.x * (width + CELL_GAP);
+        let y = rect.y * (height + CELL_GAP);
 
         Some(
-            el().absolute(
-                THUMBNAIL_PADDING + rect.x * width,
-                THUMBNAIL_PADDING + rect.y * height,
-            )
-            .size(rect.width * width - 2.0, rect.height * height - 2.0)
-            .radius(CELL_RADIUS)
-            .fill(theme::FAINT),
+            el().absolute(x, y)
+                .size(
+                    rect.width * (width + CELL_GAP) - CELL_GAP,
+                    rect.height * (height + CELL_GAP) - CELL_GAP,
+                )
+                .radius(CELL_RADIUS)
+                .continuous_corners()
+                .fill(theme::FAINT),
         )
     });
+    // 窗格放在单独一层里: 外面的边框会占位置, 直接放会让四边距离不一样
+    let picture = el().size(width, height).children(cells);
 
-    pressable(el(), format!("layouts/{label}"), label)
+    pressable(row(), format!("layouts/{label}"), label)
         .help(label)
-        .size(
-            THUMBNAIL.0 + THUMBNAIL_PADDING * 2.0,
-            THUMBNAIL.1 + THUMBNAIL_PADDING * 2.0,
-        )
+        .padding(THUMBNAIL_PADDING)
         .radius(theme::RADIUS)
         .border(1.0, Color::TRANSPARENT)
         .hover_border(theme::HOVER_RIM)
         .hover_fill(theme::HOVER_FILL)
         .on_press(move |window: &mut MainWindow| window.apply_preset(preset))
-        .children(cells)
+        .child(picture)
 }
 
 /// 在窗口里的一个点旁边显示弹层

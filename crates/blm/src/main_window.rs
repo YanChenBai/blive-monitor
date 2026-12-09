@@ -197,14 +197,8 @@ enum Overlay {
         y: f32,
     },
 
-    /// 窗格布局的缩略图
-    Layouts {
-        /// 弹层的横向位置
-        x: f32,
-
-        /// 弹层的纵向位置
-        y: f32,
-    },
+    /// 选择窗格布局的模态框
+    Layouts,
 }
 
 /// 短暂显示的提示
@@ -556,7 +550,7 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
             .flatten()
             .collect(),
         Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
-        Some(Overlay::Layouts { x, y }) => menus::layouts(x, y),
+        Some(Overlay::Layouts) => menus::layouts(window).into(),
     }
 }
 

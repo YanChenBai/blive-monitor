@@ -162,6 +162,13 @@ fn runtime_with_live() -> Runtime<MainWindow> {
 }
 
 #[test]
+fn layouts_open_as_a_modal_from_the_top_buttons() {
+    let mut runtime = runtime();
+    runtime.click("caption/layout");
+    assert_eq!(runtime.state.overlay, Some(Overlay::Layouts));
+}
+
+#[test]
 fn search_opens_from_the_top_buttons() {
     let mut runtime = runtime();
     runtime.click("caption/search");
