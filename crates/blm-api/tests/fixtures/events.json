@@ -114,7 +114,10 @@
       "giftName": "小花花",
       "num": 3,
       "coin_type": "gold",
-      "total_coin": 300
+      "total_coin": 300,
+      "gift_info": {
+        "img_basic": "http://example.invalid/flower.png"
+      }
     }
   },
   {

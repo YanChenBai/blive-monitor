@@ -43,6 +43,9 @@ pub struct Gift {
     /// 送了几个
     pub count: u32,
 
+    /// 礼物的图片地址, 事件里没有带时为空
+    pub image_url: Option<String>,
+
     /// 是否花钱买的, 免费的银瓜子礼物为假
     pub is_paid: bool,
 }
@@ -76,11 +79,18 @@ pub(super) fn parse_gift(data: &Value) -> Option<Gift> {
     // 金瓜子礼物要花钱, 银瓜子礼物是免费领的
     let is_paid = data.get("coin_type").and_then(Value::as_str) == Some("gold");
 
+    let image_url = data
+        .pointer("/gift_info/img_basic")
+        .and_then(Value::as_str)
+        .filter(|url| !url.is_empty())
+        .map(https);
+
     Some(Gift {
         user_name: string(data, "uname")?,
         action,
         gift_name: string(data, "giftName")?,
         count: u32::try_from(data.get("num")?.as_u64()?).ok()?,
+        image_url,
         is_paid,
     })
 }

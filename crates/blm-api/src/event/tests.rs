@@ -87,6 +87,7 @@ fn paid_gift_keeps_name_and_count() {
             action: "投喂".to_owned(),
             gift_name: "小花花".to_owned(),
             count: 3,
+            image_url: Some("https://example.invalid/flower.png".to_owned()),
             is_paid: true,
         }))
     );
