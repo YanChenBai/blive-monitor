@@ -2,7 +2,17 @@
 
 use std::collections::HashMap;
 
-use blm_layout::{Layout, LayoutError, Pane, PaneId, Preset, Side};
+use blm_layout::{Axis, Layout, LayoutError, Pane, PaneId, Preset, Side};
+
+/// 拖动的内容放到窗格的哪个位置。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Zone {
+    /// 和原来的内容交换，空窗格则直接移过去。
+    Center,
+
+    /// 在这一侧切出新窗格。
+    Edge(Side),
+}
 
 /// 布局和每个窗格的内容。任何操作都不会丢掉内容，除非调用方取走。
 pub(crate) struct Panes<T> {
@@ -111,6 +121,58 @@ impl<T> Panes<T> {
     /// 在一侧切出空窗格。
     pub(crate) fn split(&mut self, pane: PaneId, side: Side) -> Result<PaneId, LayoutError> {
         self.layout.split(pane, side)
+    }
+
+    /// 把 `source` 的内容放到 `target`，原来的窗格留空或换成对方的内容。
+    ///
+    /// # Errors
+    ///
+    /// 窗格不存在时返回 `UnknownPane`，需要切分但布局已满时返回 `Full`。失败时不做任何改变。
+    pub(crate) fn drop_on(
+        &mut self,
+        source: PaneId,
+        target: PaneId,
+        zone: Zone,
+    ) -> Result<(), LayoutError> {
+        if self.layout.rect(target).is_none() || !self.contents.contains_key(&source) {
+            return Err(LayoutError::UnknownPane);
+        }
+
+        let target = match zone {
+            Zone::Center => target,
+            Zone::Edge(side) => self.layout.split(target, side)?,
+        };
+        let replaced = self.contents.remove(&target);
+        if let Some(content) = self.contents.remove(&source) {
+            self.contents.insert(target, content);
+        }
+        if let Some(content) = replaced {
+            self.contents.insert(source, content);
+        }
+
+        Ok(())
+    }
+
+    /// 移动窗格右边或下边的分隔线，`delta` 是占整个布局的比例。
+    pub(crate) fn move_divider(
+        &mut self,
+        pane: PaneId,
+        axis: Axis,
+        delta: f32,
+    ) -> Result<(), LayoutError> {
+        let area = self
+            .layout
+            .panes()
+            .iter()
+            .find(|candidate| candidate.id() == pane)
+            .ok_or(LayoutError::UnknownPane)?
+            .area();
+        let end = match axis {
+            Axis::Horizontal => area.column + area.column_span,
+            Axis::Vertical => area.row + area.row_span,
+        };
+
+        self.layout.move_divider(axis, usize::from(end) - 1, delta)
     }
 
     /// 向一侧扩大，只占用空窗格。
@@ -257,6 +319,42 @@ mod tests {
         let mut panes = filled(Preset::Four, 1);
         let first = panes.reading_order()[0];
         assert_eq!(panes.remove(first), Err(LayoutError::Blocked));
+    }
+
+    #[test]
+    fn dropping_on_the_center_swaps_contents() {
+        let mut panes = filled(Preset::Four, 2);
+        let order = panes.reading_order();
+        panes.drop_on(order[0], order[1], Zone::Center).unwrap();
+        assert_eq!(in_order(&panes), [Some(1), Some(0), None, None]);
+    }
+
+    #[test]
+    fn dropping_on_an_empty_pane_moves_the_content() {
+        let mut panes = filled(Preset::Four, 1);
+        let order = panes.reading_order();
+        panes.drop_on(order[0], order[3], Zone::Center).unwrap();
+        assert_eq!(in_order(&panes), [None, None, None, Some(0)]);
+    }
+
+    #[test]
+    fn dropping_on_an_edge_splits_the_target() {
+        let mut panes = filled(Preset::Four, 2);
+        let order = panes.reading_order();
+        panes
+            .drop_on(order[0], order[1], Zone::Edge(Side::Left))
+            .unwrap();
+        assert_eq!(in_order(&panes), [None, Some(0), Some(1), None, None]);
+    }
+
+    #[test]
+    fn failed_drop_keeps_every_content() {
+        let mut panes = filled(Preset::Twelve, 12);
+        let order = panes.reading_order();
+        let before = in_order(&panes);
+        let result = panes.drop_on(order[0], order[1], Zone::Edge(Side::Left));
+        assert_eq!(result, Err(LayoutError::Full));
+        assert_eq!(in_order(&panes), before);
     }
 
     #[test]

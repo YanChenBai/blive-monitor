@@ -2,9 +2,11 @@
 
 mod caption;
 mod controls;
+mod divider;
 mod flyout;
 mod menus;
 mod pane;
+mod rearrange;
 mod search;
 
 use std::time::Duration;
@@ -16,6 +18,7 @@ use rune::{
 };
 
 use self::flyout::Flyout;
+use self::rearrange::Gesture;
 use self::search::{Purpose, Search};
 use crate::background::{Message, Services};
 use crate::library::Library;
@@ -59,6 +62,7 @@ struct MainWindow {
     overlay: Option<Overlay>,
     search: Search,
     flyout: Flyout,
+    gesture: Option<Gesture>,
 
     /// 鼠标靠近窗口顶部，显示窗口按钮。
     is_near_top: bool,
@@ -93,6 +97,7 @@ impl MainWindow {
             overlay: None,
             search: Search::default(),
             flyout: Flyout::default(),
+            gesture: None,
             is_near_top: false,
             hovered: None,
             next_tick: 0.0,
@@ -277,6 +282,8 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
             window.size = (width, height);
         })
         .children(panes)
+        .children(divider::view(window, size))
+        .children(rearrange::view(window, size))
         .child(caption::view(window, cx.is_maximized()))
         .children(flyout::view(window))
         .children(overlay_view(window))

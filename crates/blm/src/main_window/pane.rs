@@ -5,7 +5,7 @@ use blm_ui::{avatar, icons, theme};
 use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
 use super::search::Purpose;
-use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls};
+use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rearrange};
 use crate::live::{Live, Playback};
 
 const AVATAR: f32 = 24.0;
@@ -142,6 +142,9 @@ fn live_view(
             }
         })
         .on_double_press(move |window: &mut MainWindow| window.panes.toggle_solo(pane))
+        .on_drag(move |window: &mut MainWindow, drag, tx| {
+            rearrange::handle_drag(window, pane, drag, tx);
+        })
         .on_layout_tx(move |window: &mut MainWindow, [_, _, width, height], tx| {
             let scale = tx.scale();
             window.with_live(pane, |live, services| {

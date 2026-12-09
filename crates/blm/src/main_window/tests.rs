@@ -64,3 +64,37 @@ fn right_click_opens_the_menu_of_that_pane() {
         Some(Overlay::PaneMenu { pane: opened, .. }) if opened == pane
     ));
 }
+
+/// 从一点拖到另一点并松手，中间分几步移动。
+fn drag(runtime: &mut Runtime<MainWindow>, from: (f32, f32), to: (f32, f32)) {
+    runtime.pointer_move(from.0, from.1);
+    runtime.pointer_down(from.0, from.1);
+    for step in [0.25, 0.5, 0.75, 1.0] {
+        let x = from.0 + (to.0 - from.0) * step;
+        let y = from.1 + (to.1 - from.1) * step;
+        runtime.pointer_move(x, y);
+        runtime.frame(0.016);
+    }
+    runtime.pointer_up(to.0, to.1);
+    runtime.frame(0.016);
+}
+
+fn first_width(runtime: &Runtime<MainWindow>) -> f32 {
+    let pane = first_pane(runtime);
+
+    runtime.state.panes.layout().rect(pane).unwrap().width
+}
+
+#[test]
+fn dragging_a_divider_resizes_the_panes() {
+    let mut runtime = runtime();
+    drag(&mut runtime, (640.0, 200.0), (768.0, 200.0));
+    assert!((first_width(&runtime) - 0.6).abs() < 0.001);
+}
+
+#[test]
+fn dragging_a_divider_across_an_empty_pane_merges_it() {
+    let mut runtime = runtime();
+    drag(&mut runtime, (640.0, 200.0), (1270.0, 200.0));
+    assert_eq!(runtime.state.panes.layout().panes().len(), 3);
+}
