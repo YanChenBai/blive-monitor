@@ -1,3 +1,4 @@
+mod accounts;
 mod caption;
 mod controls;
 mod divider;
@@ -20,16 +21,18 @@ use rune::{
     row, text,
 };
 
+pub(crate) use self::accounts::LoginResult;
 use self::flyout::Flyout;
 use self::rail::Rail;
 use self::rearrange::Gesture;
 use self::search::{Purpose, Search};
+use crate::accounts::{AccountId, Accounts};
 use crate::background::{Message, Services, Task};
 use crate::library::Library;
 use crate::live::{Live, LiveId, LiveMessage, MasterVolume};
 use crate::panes::Panes;
 use crate::pictures::Pictures;
-use crate::saved::{self, Saved, SavedWindow, Saver};
+use crate::saved::{self, Loaded, Saved, SavedWindow, Saver};
 
 /// 第一次打开时的窗口大小
 const INITIAL_SIZE: (f32, f32) = (1280.0, 720.0);
@@ -45,11 +48,15 @@ const NOTICE_DURATION: Duration = Duration::from_secs(4);
 
 /// 打开主窗口, 直到它关闭才返回
 pub(crate) fn run() {
-    let (saved, saver) = match saved::load() {
-        Ok((saved, saver)) => (saved, Some(saver)),
+    let (saved, credentials, saver) = match saved::load() {
+        Ok(Loaded {
+            saved,
+            credentials,
+            saver,
+        }) => (saved, credentials, Some(saver)),
         Err(error) => {
             tracing::error!("读取数据失败：{error:#}");
-            (Saved::default(), None)
+            (Saved::default(), Vec::new(), None)
         }
     };
     let placement = saved.session.window.map(SavedWindow::placement);
@@ -63,7 +70,7 @@ pub(crate) fn run() {
     };
 
     let app = App::new(spec)
-        .init(move || MainWindow::from_saved(saved))
+        .init(move || MainWindow::from_saved(saved, credentials))
         .titlebar(Titlebar::new(TITLEBAR_HEIGHT).controls(false))
         .on_placement(MainWindow::move_window)
         .on_close(MainWindow::save_now)
@@ -103,6 +110,15 @@ struct MainWindow {
 
     /// 添加过的直播间
     library: Library,
+
+    /// 登录过的账号
+    accounts: Accounts,
+
+    /// 正在进行的登录, 一次只能有一个
+    login: Option<Task>,
+
+    /// 启动后检查账号登录的任务
+    account_check: Option<Task>,
 
     /// 正在查询的开播状态, 重新查询时取消上一次
     rooms_request: Option<Task>,
@@ -165,6 +181,12 @@ enum Overlay {
     /// 调音台
     Mixer,
 
+    /// 账号弹窗
+    Accounts,
+
+    /// 退出账号前的确认
+    ConfirmLogOut(AccountId),
+
     /// 窗格的右键菜单
     PaneMenu {
         /// 点击的窗格
@@ -206,6 +228,9 @@ impl MainWindow {
             master: MasterVolume::default(),
             parked: Vec::new(),
             library: Library::default(),
+            accounts: Accounts::default(),
+            login: None,
+            account_check: None,
             rooms_request: None,
             next_live: 0,
             size: INITIAL_SIZE,
@@ -230,7 +255,7 @@ impl MainWindow {
     fn set_up(&mut self, waker: Waker) {
         self.pictures = Some(Pictures::new(waker.clone()));
 
-        match Services::new(waker) {
+        match Services::new(waker, self.accounts.default_credential()) {
             Ok(services) => self.services = Some(services),
             Err(error) => {
                 tracing::error!("启动失败：{error:#}");
@@ -244,7 +269,7 @@ impl MainWindow {
 
     /// 处理后台消息, 播放器事件和定时, 有变化时返回 `true`
     fn poll(&mut self, seconds: f64, tx: &mut Tx) -> bool {
-        let mut has_changed = self.receive_messages();
+        let mut has_changed = self.receive_messages(tx);
 
         has_changed |= self.rail.poll(seconds, tx);
 
@@ -279,7 +304,7 @@ impl MainWindow {
     }
 
     /// 处理所有后台消息, 有消息时返回 `true`
-    fn receive_messages(&mut self) -> bool {
+    fn receive_messages(&mut self, tx: &mut Tx) -> bool {
         let mut has_changed = false;
 
         while let Some(message) = self
@@ -298,6 +323,8 @@ impl MainWindow {
                 Message::Rooms(Ok(rooms)) => self.receive_rooms(rooms),
                 // 只影响列表里的开播标记, 播放时会再查询
                 Message::Rooms(Err(error)) => tracing::warn!("查询开播状态失败：{error}"),
+                Message::Login(id, result) => self.receive_login(id, result, tx),
+                Message::AccountChecked(id, result) => self.receive_account_check(id, result),
             }
         }
 
@@ -332,12 +359,24 @@ impl MainWindow {
 
     /// 主播头像, 还没有下载好时显示名字的第一个字
     fn avatar(&self, room: &Room, size: f32) -> El {
+        self.picture(&room.name, &room.avatar_url, size)
+    }
+
+    /// 圆形头像, 还没有下载好时显示名字的第一个字
+    fn picture(&self, name: &str, url: &str, size: f32) -> El {
         let pixels = self
             .pictures
             .as_ref()
-            .and_then(|pictures| pictures.get(&room.avatar_url));
+            .and_then(|pictures| pictures.get(url));
 
-        avatar(&room.name, pixels, size)
+        avatar(name, pixels, size)
+    }
+
+    /// 下载头像, 已经有了时什么也不做
+    fn request_picture(&mut self, url: &str) {
+        if let (Some(pictures), Some(services)) = (&mut self.pictures, &self.services) {
+            pictures.request(url, services);
+        }
     }
 
     /// 窗口的快捷键, 已经处理时返回 `true`
@@ -528,6 +567,10 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
         None => Vec::new(),
         Some(Overlay::Search) => vec![search::view(window)],
         Some(Overlay::Mixer) => vec![mixer::view(window)],
+        Some(Overlay::Accounts) => vec![accounts::view(window)],
+        Some(Overlay::ConfirmLogOut(id)) => {
+            accounts::confirm_view(window, id).into_iter().collect()
+        }
         Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
         Some(Overlay::Layouts { x, y }) => menus::layouts(x, y),
     }

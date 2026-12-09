@@ -1,6 +1,9 @@
 use rune::{Tx, WindowHandle, WindowPlacement};
 
+use blm_api::Credential;
+
 use super::{MainWindow, Notice};
+use crate::accounts::{AccountId, Accounts};
 use crate::background::Message;
 use crate::library::Library;
 use crate::panes::Panes;
@@ -13,9 +16,10 @@ impl MainWindow {
     /// 按保存的数据创建
     ///
     /// 直播要等窗口显示后由 [`Self::restore`] 打开
-    pub(super) fn from_saved(saved: Saved) -> Self {
+    pub(super) fn from_saved(saved: Saved, credentials: Vec<(AccountId, Credential)>) -> Self {
         let mut window = Self::new();
         window.library = Library::new(saved.rooms);
+        window.accounts = Accounts::new(saved.accounts, credentials);
         window.placement = saved.session.window;
         window.is_on_top = saved.session.is_on_top;
         window.master = saved.session.master.normalized();
@@ -51,6 +55,16 @@ impl MainWindow {
             }
         }
         self.refresh_rooms();
+        self.check_accounts();
+        let urls: Vec<_> = self
+            .accounts
+            .list()
+            .iter()
+            .map(|account| account.avatar_url.clone())
+            .collect();
+        for url in &urls {
+            self.request_picture(url);
+        }
 
         if saver.is_none() {
             self.notice = Some(Notice {
@@ -162,6 +176,7 @@ impl MainWindow {
                 parked: self.parked.clone(),
             },
             rooms: self.library.rooms().to_vec(),
+            accounts: self.accounts.saved().clone(),
         }
     }
 }

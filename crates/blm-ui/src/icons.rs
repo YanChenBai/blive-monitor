@@ -85,4 +85,10 @@ icons! {
 
     /// 向下
     ARROW_DOWN = "arrow-down";
+
+    /// 账号
+    USER = "user";
+
+    /// 退出账号
+    LOG_OUT = "log-out";
 }

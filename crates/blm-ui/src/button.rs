@@ -79,8 +79,8 @@ pub fn disabled(element: El, is_disabled: bool) -> El {
         .cursor(Cursor::Default)
 }
 
-/// 所有可点元素共用的键盘操作, 焦点外框和动画
-pub(crate) fn pressable(element: El, key: impl Into<String>, label: &str) -> El {
+/// 所有可点元素共用的键盘操作, 焦点外框和动画, 内容由调用方添加
+pub fn pressable(element: El, key: impl Into<String>, label: &str) -> El {
     element
         .key(key)
         .role("button")

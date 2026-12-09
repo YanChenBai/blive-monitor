@@ -16,7 +16,7 @@ mod slider;
 mod text_field;
 
 pub use avatar::avatar;
-pub use button::{ButtonKind, button, disabled, icon_button, selected};
+pub use button::{ButtonKind, button, disabled, icon_button, pressable, selected};
 pub use menu::{menu_directions, menu_item, menu_panel, menu_separator};
 pub use modal::{modal, modal_surface};
 pub use popover::{popover, surface};

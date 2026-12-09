@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use blm_ui::{icon_button, icons, theme};
+use blm_ui::{icon_button, icons, pressable, theme};
 use rune::{Anim, Cursor, El, Icon, PointerEvent, Transition, Tx, col, icon, row, spacer};
 
 use super::search::Purpose;
@@ -11,6 +11,9 @@ pub(super) const WIDTH: f32 = 56.0;
 
 /// 功能栏里按钮的边长
 const BUTTON: f32 = 40.0;
+
+/// 功能栏里账号头像的大小
+const AVATAR: f32 = 26.0;
 
 /// 鼠标移出后等这么久才收起
 const LEAVE_DELAY: Duration = Duration::from_millis(300);
@@ -171,6 +174,7 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
     let search = button("rail/search", &icons::SEARCH, "搜索 (Ctrl+K)")
         .on_press(|window: &mut MainWindow| window.open_search(Purpose::Add(None)));
     let mixer = button("rail/mixer", &icons::MIXER, "调音台").on_press(MainWindow::open_mixer);
+    let account = account_button(window).on_press(MainWindow::open_accounts);
 
     Some(
         col()
@@ -193,13 +197,26 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
                     window.rail.closes_at = None;
                 }
             })
-            .children([search, spacer(), mixer]),
+            .children([search, spacer(), mixer, account]),
     )
 }
 
 /// 功能栏里的图标按钮
 fn button(key: &str, glyph: &'static Icon, label: &str) -> El {
     icon_button(key, glyph, label).size(BUTTON, BUTTON)
+}
+
+/// 默认账号的头像, 没有登录时是人形图标
+fn account_button(window: &MainWindow) -> El {
+    let Some(account) = window.accounts.default_account() else {
+        return button("rail/account", &icons::USER, "登录");
+    };
+
+    pressable(row(), "rail/account", "账号")
+        .size(BUTTON, BUTTON)
+        .hover_fill(theme::VIDEO_HIGHLIGHT)
+        .help(account.name.as_str())
+        .child(window.picture(&account.name, &account.avatar_url, AVATAR))
 }
 
 /// 生成左边缘的箭头, 鼠标离得远时返回 `None`

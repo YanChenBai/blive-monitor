@@ -1,6 +1,7 @@
 use rune::{Env, Mods, Runtime};
 
 use super::*;
+use crate::accounts::tests::{account, credential};
 use crate::library::tests::room;
 use crate::live::LiveSettings;
 
@@ -128,7 +129,10 @@ fn saved_layout_and_rooms_survive_a_restart() {
     window.toggle_on_top();
     window.change_master(|master| master.set(30));
     let saved = window.snapshot();
-    assert_eq!(MainWindow::from_saved(saved.clone()).snapshot(), saved);
+    assert_eq!(
+        MainWindow::from_saved(saved.clone(), Vec::new()).snapshot(),
+        saved
+    );
 }
 
 /// 第一个窗格里有直播的窗口, 不联网
@@ -285,4 +289,70 @@ fn muting_the_master_keeps_each_volume() {
         .collect();
     assert_eq!(runtime.state.master.level(), 0);
     assert_eq!(volumes, [LiveSettings::default().volume]);
+}
+
+/// 在测试窗口里登录一个账号, 不打开登录窗口
+fn sign_in(runtime: &mut Runtime<MainWindow>, user_id: u64) {
+    runtime.update(|window, tx| {
+        let reserved = window.accounts.reserve();
+        let result = LoginResult::Succeeded {
+            account: account(user_id, "甲"),
+            credential: credential(user_id),
+            cookie: String::new(),
+        };
+        window.receive_login(reserved, result, tx);
+    });
+    runtime.frame(0.016);
+}
+
+/// 打开账号弹窗并等它出现
+fn open_accounts(runtime: &mut Runtime<MainWindow>) {
+    runtime.update(|window, _| window.open_accounts());
+    runtime.settle_all();
+    runtime.frame(0.016);
+}
+
+#[test]
+fn accounts_open_from_the_rail() {
+    let mut runtime = runtime();
+    runtime.click("rail/account");
+    assert_eq!(runtime.state.overlay, Some(Overlay::Accounts));
+}
+
+#[test]
+fn clicking_another_account_makes_it_the_default() {
+    let mut runtime = runtime();
+    sign_in(&mut runtime, 1);
+    sign_in(&mut runtime, 2);
+    open_accounts(&mut runtime);
+    runtime.click("accounts/1");
+    assert!(runtime.state.accounts.is_default(AccountId(1)));
+}
+
+#[test]
+fn logging_out_asks_for_confirmation_first() {
+    let mut runtime = runtime();
+    sign_in(&mut runtime, 1);
+    open_accounts(&mut runtime);
+    runtime.click("accounts/0/log-out");
+    assert_eq!(
+        (runtime.state.overlay, runtime.state.accounts.list().len()),
+        (Some(Overlay::ConfirmLogOut(AccountId(0))), 1)
+    );
+}
+
+/// 确认后删除账号, 回到账号弹窗
+#[test]
+fn confirming_log_out_removes_the_account() {
+    let mut runtime = runtime();
+    sign_in(&mut runtime, 1);
+    open_accounts(&mut runtime);
+    runtime.click("accounts/0/log-out");
+    runtime.settle_all();
+    runtime.frame(0.016);
+    runtime.click("log-out/confirm");
+    assert_eq!(
+        (runtime.state.overlay, runtime.state.accounts.list().len()),
+        (Some(Overlay::Accounts), 0)
+    );
 }

@@ -2,12 +2,14 @@ use std::future::Future;
 use std::sync::mpsc;
 
 use anyhow::Context;
-use blm_api::{ApiError, Client, Room};
+use blm_api::{Account, ApiError, Client, Credential, Room};
 use rune::Waker;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
 
+use crate::accounts::AccountId;
 use crate::live::{LiveId, LiveMessage};
+use crate::main_window::LoginResult;
 
 /// 请求都在等网络, 两个线程足够
 const WORKER_THREADS: usize = 2;
@@ -22,6 +24,12 @@ pub(crate) enum Message {
 
     /// 添加过的直播间的最新信息
     Rooms(Result<Vec<Room>, ApiError>),
+
+    /// 登录窗口关闭了, 附带登录前预留的账号编号
+    Login(AccountId, LoginResult),
+
+    /// 启动后检查一个账号的登录
+    AccountChecked(AccountId, Result<Account, ApiError>),
 }
 
 /// 各个直播共用的接口和后台任务
@@ -34,10 +42,10 @@ pub(crate) struct Services {
 }
 
 impl Services {
-    /// 创建网络客户端和后台线程
-    pub(crate) fn new(waker: Waker) -> anyhow::Result<Self> {
+    /// 创建网络客户端和后台线程, `credential` 为空时以游客身份访问
+    pub(crate) fn new(waker: Waker, credential: Option<Credential>) -> anyhow::Result<Self> {
         Ok(Self {
-            client: Client::new(None).context("创建网络客户端失败")?,
+            client: Client::new(credential).context("创建网络客户端失败")?,
             background: Background::new(waker).context("启动后台线程失败")?,
         })
     }

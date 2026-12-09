@@ -123,7 +123,7 @@ pub(crate) struct Live {
     failures: u32,
 
     /// 接收直播间信息和弹幕的任务
-    _watch: Task,
+    watch: Task,
 
     /// 正在获取播放地址的任务, 替换时取消上一次
     stream_request: Option<Task>,
@@ -139,14 +139,7 @@ impl Live {
         settings: LiveSettings,
         services: &Services,
     ) -> Self {
-        let watch = watch::watch(
-            services.client.clone(),
-            room_id,
-            id,
-            services.background.outbox(),
-        );
-
-        Self::new(id, room_id, settings, services.background.spawn(watch))
+        Self::new(id, room_id, settings, spawn_watch(id, room_id, services))
     }
 
     /// 还没有获取到任何信息的直播, `watch` 是跟踪直播间的任务
@@ -169,7 +162,7 @@ impl Live {
             player: None,
             backup_urls: Vec::new(),
             failures: 0,
-            _watch: watch,
+            watch,
             stream_request: None,
         }
     }
@@ -286,6 +279,17 @@ impl Live {
                 }
             }
             Playback::Offline => {}
+        }
+    }
+
+    /// 换账号后重新连接弹幕, 正在播放时重新获取地址
+    ///
+    /// 登录后能拿到更高的清晰度, 弹幕也能看到完整的用户名
+    pub(crate) fn switch_account(&mut self, services: &Services) {
+        self.watch = spawn_watch(self.id, self.room_id, services);
+
+        if self.is_active() {
+            self.refresh(services);
         }
     }
 
@@ -504,6 +508,18 @@ impl Live {
             player.set_muted(self.is_muted);
         }
     }
+}
+
+/// 启动跟踪直播间的任务
+fn spawn_watch(id: LiveId, room_id: u64, services: &Services) -> Task {
+    let watch = watch::watch(
+        services.client.clone(),
+        room_id,
+        id,
+        services.background.outbox(),
+    );
+
+    services.background.spawn(watch)
 }
 
 /// 按窗格高度选择清晰度, 高度为 0 表示还不知道大小

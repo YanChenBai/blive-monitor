@@ -1,14 +1,17 @@
-use std::path::PathBuf;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 
 use anyhow::Context;
-use blm_api::Room;
+use blm_api::{Credential, Room};
 use blm_layout::{Layout, PaneId};
 use blm_store::{Store, StoreError};
 use rune::WindowPlacement;
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::{AccountId, SavedAccounts};
 use crate::live::{LiveSettings, MasterVolume};
 
 /// 保存 [`Session`] 的名字
@@ -16,6 +19,12 @@ const SESSION: &str = "session";
 
 /// 保存 [`SavedRoom`] 列表的名字
 const ROOMS: &str = "rooms";
+
+/// 保存 [`SavedAccounts`] 的名字
+const ACCOUNTS: &str = "accounts";
+
+/// 放各个账号网页数据的目录名
+const WEBVIEWS: &str = "webview";
 
 /// 所有要保存的数据
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,6 +34,21 @@ pub(crate) struct Saved {
 
     /// 添加过的直播间, 按添加的先后排列
     pub(crate) rooms: Vec<SavedRoom>,
+
+    /// 登录过的账号, 不含 cookie
+    pub(crate) accounts: SavedAccounts,
+}
+
+/// 启动时读出来的数据
+pub(crate) struct Loaded {
+    /// 所有要保存的数据
+    pub(crate) saved: Saved,
+
+    /// 解密出来的登录信息, 读不出来的账号没有
+    pub(crate) credentials: Vec<(AccountId, Credential)>,
+
+    /// 之后用来保存的线程
+    pub(crate) saver: Saver,
 }
 
 /// 窗口, 布局和每个窗格的内容
@@ -109,21 +133,73 @@ impl SavedWindow {
     }
 }
 
-/// 读取保存的数据, 并返回之后用来保存的线程
+/// 读取保存的数据和登录信息, 并启动之后用来保存的线程
 ///
 /// 会访问磁盘, 只在窗口打开之前调用
-pub(crate) fn load() -> anyhow::Result<(Saved, Saver)> {
+pub(crate) fn load() -> anyhow::Result<Loaded> {
     let store = open()?;
     let saved = read(&store)?;
+    let credentials = read_credentials(&store, &saved.accounts);
+    let webviews = data_directory()?.join(WEBVIEWS);
+    if let Err(error) = remove_unused_webviews(&webviews, &saved.accounts) {
+        tracing::warn!("清理没用的网页数据失败：{error:#}");
+    }
     let saver = Saver::start(store, saved.clone())?;
 
-    Ok((saved, saver))
+    Ok(Loaded {
+        saved,
+        credentials,
+        saver,
+    })
+}
+
+/// 账号登录网页用的数据目录, 每个账号一个
+pub(crate) fn webview_directory(id: AccountId) -> anyhow::Result<PathBuf> {
+    Ok(data_directory()?.join(WEBVIEWS).join(id.0.to_string()))
+}
+
+/// 删除不属于任何账号的网页数据
+///
+/// 登录到一半退出程序时, 预留的编号没有用上, 它的网页数据会留下来
+fn remove_unused_webviews(directory: &Path, accounts: &SavedAccounts) -> anyhow::Result<()> {
+    let entries = match fs::read_dir(directory) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => result.context("读取网页数据目录失败")?,
+    };
+
+    for entry in entries {
+        let entry = entry.context("读取网页数据目录失败")?;
+        let id = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse().ok());
+        let is_used = accounts
+            .accounts
+            .iter()
+            .any(|account| Some(account.id.0) == id);
+        if !is_used {
+            fs::remove_dir_all(entry.path()).context("删除网页数据失败")?;
+        }
+    }
+
+    Ok(())
+}
+
+/// 用户数据目录里本程序的目录
+fn data_directory() -> anyhow::Result<PathBuf> {
+    let directory = std::env::var_os("APPDATA").context("找不到用户数据目录")?;
+
+    Ok(PathBuf::from(directory).join("blm"))
+}
+
+/// 保存账号 cookie 的密文名字
+fn cookie_name(id: AccountId) -> String {
+    format!("cookie-{}", id.0)
 }
 
 /// 打开用户数据目录里的数据库
 fn open() -> anyhow::Result<Store> {
-    let directory = std::env::var_os("APPDATA").context("找不到用户数据目录")?;
-    let directory = PathBuf::from(directory).join("blm");
+    let directory = data_directory()?;
 
     match Store::open(&directory) {
         // 损坏的文件已经改名备份, 再打开一次就是空的
@@ -147,11 +223,39 @@ fn read(store: &Store) -> anyhow::Result<Saved> {
         result => result.context("读取窗格失败")?,
     };
     let rooms = store.load(ROOMS).context("读取直播间失败")?;
+    let accounts = store.load(ACCOUNTS).context("读取账号失败")?;
 
     Ok(Saved {
         session: session.unwrap_or_default(),
         rooms: rooms.unwrap_or_default(),
+        accounts: accounts.unwrap_or_default(),
     })
+}
+
+/// 解密每个账号的 cookie
+///
+/// 读不出来的跳过, 这些账号会标成需要重新登录
+fn read_credentials(store: &Store, accounts: &SavedAccounts) -> Vec<(AccountId, Credential)> {
+    let read = |id| -> anyhow::Result<Option<Credential>> {
+        let Some(secret) = store.load_secret(&cookie_name(id))? else {
+            return Ok(None);
+        };
+        let cookie = std::str::from_utf8(secret.as_ref()).context("cookie 不是文字")?;
+
+        Ok(Some(Credential::parse(cookie)?))
+    };
+
+    accounts
+        .accounts
+        .iter()
+        .filter_map(|account| match read(account.id) {
+            Ok(credential) => credential.map(|credential| (account.id, credential)),
+            Err(error) => {
+                tracing::warn!("读取账号 {} 的登录信息失败：{error:#}", account.id.0);
+                None
+            }
+        })
+        .collect()
 }
 
 /// 在后台线程里保存数据
@@ -167,6 +271,12 @@ pub(crate) struct Saver {
 enum Job {
     /// 保存数据
     Save(Box<Saved>),
+
+    /// 加密保存账号的 cookie
+    SaveCookie(AccountId, String),
+
+    /// 删除账号的 cookie 和网页数据
+    Forget(AccountId),
 
     /// 前面的都写完后回复
     Flush(mpsc::Sender<()>),
@@ -192,7 +302,22 @@ impl Saver {
         }
 
         self.last = saved.clone();
-        if self.sender.send(Job::Save(Box::new(saved))).is_err() {
+        self.send(Job::Save(Box::new(saved)));
+    }
+
+    /// 在后台加密保存账号的 cookie
+    pub(crate) fn save_cookie(&self, id: AccountId, cookie: String) {
+        self.send(Job::SaveCookie(id, cookie));
+    }
+
+    /// 在后台删除账号的 cookie 和网页数据
+    pub(crate) fn forget(&self, id: AccountId) {
+        self.send(Job::Forget(id));
+    }
+
+    /// 交给后台线程
+    fn send(&self, job: Job) {
+        if self.sender.send(job).is_err() {
             tracing::error!("保存线程已经停止");
         }
     }
@@ -215,6 +340,16 @@ fn run(store: &Store, mut written: Saved, jobs: mpsc::Receiver<Job>) {
                 Ok(()) => written = *saved,
                 Err(error) => tracing::error!("保存数据失败：{error}"),
             },
+            Job::SaveCookie(id, cookie) => {
+                if let Err(error) = store.save_secret(&cookie_name(id), cookie.as_bytes()) {
+                    tracing::error!("保存账号 {} 的登录信息失败：{error}", id.0);
+                }
+            }
+            Job::Forget(id) => {
+                if let Err(error) = forget(store, id) {
+                    tracing::error!("删除账号 {} 的登录信息失败：{error:#}", id.0);
+                }
+            }
             // 对方不再等待时不需要回复
             Job::Flush(done) => drop(done.send(())),
         }
@@ -229,8 +364,21 @@ fn write(store: &Store, written: &Saved, saved: &Saved) -> Result<(), StoreError
     if written.rooms != saved.rooms {
         store.save(ROOMS, &saved.rooms)?;
     }
+    if written.accounts != saved.accounts {
+        store.save(ACCOUNTS, &saved.accounts)?;
+    }
 
     Ok(())
+}
+
+/// 删除账号的 cookie 和网页数据
+fn forget(store: &Store, id: AccountId) -> anyhow::Result<()> {
+    store.remove_secret(&cookie_name(id))?;
+
+    match fs::remove_dir_all(webview_directory(id)?) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result.context("删除网页数据失败"),
+    }
 }
 
 #[cfg(test)]
@@ -238,6 +386,7 @@ mod tests {
     use blm_layout::Preset;
 
     use super::*;
+    use crate::accounts::SavedAccount;
     use crate::library::tests::room;
 
     /// 等待写完后, 从数据库读回的内容和保存的一样
@@ -257,6 +406,7 @@ mod tests {
                 room: room(1, "甲"),
                 settings: LiveSettings::default(),
             }],
+            accounts: SavedAccounts::default(),
         };
 
         let store = Store::open(&directory).unwrap();
@@ -266,9 +416,36 @@ mod tests {
         drop(saver);
         let loaded = read(&store).unwrap();
         drop(store);
-        std::fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(directory).unwrap();
 
         assert_eq!(loaded, saved);
+    }
+
+    /// 登录到一半退出时留下的网页数据在下次启动时删掉, 账号自己的保留
+    #[test]
+    fn unused_webviews_are_removed() {
+        let directory = std::env::temp_dir().join(format!("blm-webviews-{}", std::process::id()));
+        for name in ["0", "1"] {
+            fs::create_dir_all(directory.join(name)).unwrap();
+        }
+        let accounts = SavedAccounts {
+            accounts: vec![SavedAccount {
+                id: AccountId(0),
+                user_id: 1,
+                name: "甲".to_owned(),
+                avatar_url: String::new(),
+            }],
+            ..SavedAccounts::default()
+        };
+
+        remove_unused_webviews(&directory, &accounts).unwrap();
+        let left: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        fs::remove_dir_all(directory).unwrap();
+
+        assert_eq!(left, ["0"]);
     }
 
     /// 最小化时的大小没有意义, 不能覆盖之前的位置
