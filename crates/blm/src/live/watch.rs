@@ -11,6 +11,11 @@ const FIRST_RETRY: Duration = Duration::from_secs(2);
 /// 重试间隔的上限
 const LONGEST_RETRY: Duration = Duration::from_secs(60);
 
+/// 连着弹幕时多久重新查询一次直播间
+///
+/// 弹幕里的开播, 下播和改标题可能漏掉, 改名和换头像也不会推送, 所以定时补查
+const ROOM_REFRESH: Duration = Duration::from_secs(5 * 60);
+
 /// 第 `attempt` 次失败后等多久再试, 从 0 开始, 每次翻倍
 pub(super) fn retry_delay(attempt: u32) -> Duration {
     FIRST_RETRY
@@ -46,7 +51,7 @@ pub(super) async fn watch(client: Client, room_id: u64, id: LiveId, outbox: Outb
     }
 }
 
-/// 接收弹幕直到断开, 正常关闭时返回 `None`
+/// 接收弹幕直到断开, 期间定时更新直播间信息; 正常关闭时返回 `None`
 async fn receive_events(
     client: &Client,
     room_id: u64,
@@ -59,14 +64,25 @@ async fn receive_events(
     };
     *attempt = 0;
 
-    while let Some(event) = connection.next().await {
-        match event {
-            Ok(event) => send(LiveMessage::Event(event)),
-            Err(error) => return Some(error),
+    let start = tokio::time::Instant::now() + ROOM_REFRESH;
+    let mut refresh = tokio::time::interval_at(start, ROOM_REFRESH);
+    // 电脑睡眠醒来后只补查一次, 不连着查好几次
+    refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            event = connection.next() => match event {
+                Some(Ok(event)) => send(LiveMessage::Event(event)),
+                Some(Err(error)) => return Some(error),
+                None => return None,
+            },
+            _ = refresh.tick() => match client.room(room_id).await {
+                Ok(room) => send(LiveMessage::Room(room)),
+                // 弹幕还连着, 只是这次没查到, 下次再查
+                Err(error) => tracing::warn!("更新直播间信息失败：{error}"),
+            },
         }
     }
-
-    None
 }
 
 /// 等待 `delay` 后获取一次播放地址
