@@ -360,8 +360,16 @@ impl Live {
                 self.danmaku.remove_expired();
                 self.danmaku.push(danmaku);
             }
-            // TODO: 醒目留言和礼物的显示在下一步加上
-            LiveEvent::SuperChat(_) | LiveEvent::Gift(_) => {}
+            LiveEvent::SuperChat(chat) => {
+                self.danmaku.remove_expired();
+                self.danmaku.push_super_chat(&chat);
+            }
+            // 免费礼物太多, 会刷满屏幕, 只显示花钱的
+            LiveEvent::Gift(gift) if gift.is_paid => {
+                self.danmaku.remove_expired();
+                self.danmaku.push_gift(&gift);
+            }
+            LiveEvent::Gift(_) => {}
             LiveEvent::LiveStarted => {
                 if let Some(room) = &mut self.room {
                     room.is_live = true;

@@ -1,13 +1,20 @@
+//! 从右向左飞过画面的弹幕: 文字, 小表情, 大表情, 礼物和醒目留言
+
+mod segments;
+mod super_chat;
+
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use blm_api::Danmaku;
+use blm_api::{Danmaku, Gift, SuperChat};
 use blm_danmaku::{Track, TrackOptions};
 use blm_ui::theme;
 use rune::text::measure;
-use rune::{Color, Easing, El, LoopSpec, TextStyle, row, text};
+use rune::{Color, Easing, El, LoopSpec, SurfaceFit, TextStyle, el, row, text};
 
+use self::segments::Segment;
 use super::DanmakuSettings;
+use crate::pictures::Pictures;
 
 /// 从右侧出现到完全离开左侧的时间
 const DURATION: Duration = Duration::from_secs(9);
@@ -23,6 +30,29 @@ const GAP: f32 = 16.0;
 
 /// 弹幕的字重, 粗体在画面上更清楚
 const FONT_WEIGHT: f32 = 700.0;
+
+/// 小表情的边长是字号的几倍, 和文字一样高
+const EMOTICON_SCALE: f32 = 1.3;
+
+/// 大表情的边长是字号的几倍
+///
+/// 比一行高, 会压到下一行一点, 太小了看不清
+const STICKER_SCALE: f32 = 2.4;
+
+/// 礼物和醒目留言里文字两边的空白
+const PADDING: f32 = 10.0;
+
+/// 醒目留言里文字上下的空白, 让色块比普通弹幕醒目
+const SUPER_CHAT_PADDING_Y: f32 = 4.0;
+
+/// 礼物图片的边长是字号的几倍
+const GIFT_SCALE: f32 = 1.8;
+
+/// 礼物图片和数量之间的距离
+const GIFT_GAP: f32 = 4.0;
+
+/// 礼物文字的颜色, 和 B 站礼物消息的金色相近
+const GIFT_COLOR: Color = theme::rgb(0xffd36b);
 
 /// 排布弹幕并生成元素
 ///
@@ -55,10 +85,10 @@ struct Flying {
     /// 元素的稳定标识
     id: u64,
 
-    /// 弹幕的文字
-    text: String,
+    /// 显示的内容
+    content: Content,
 
-    /// 弹幕的颜色
+    /// 文字的颜色
     color: Color,
 
     /// 是不是当前账号发的
@@ -70,16 +100,46 @@ struct Flying {
     /// 距窗格顶部的距离
     top: f32,
 
-    /// 文字的宽度, 包括后面的空隙
-    text_width: f32,
+    /// 内容的宽度, 包括后面的空隙
+    width: f32,
 
     /// 出现时的窗格宽度
     ///
     /// 窗格变化后仍按它运动, 避免跳动
     pane_width: f32,
 
-    /// 完全离开的时间, 从 `epoch` 算起
+    /// 可以删除的时间, 从 `epoch` 算起
     expires_at: Duration,
+}
+
+/// 弹幕的内容
+enum Content {
+    /// 文字, 可能夹着小表情
+    Text(Vec<Segment>),
+
+    /// 单独的大表情, 图片地址
+    Sticker(String),
+
+    /// 有图片的礼物, 只显示图片和数量
+    Gift {
+        /// 礼物的图片地址
+        image_url: String,
+
+        /// 送了几个
+        count: u32,
+    },
+
+    /// 事件里没有图片的礼物, 用文字说明
+    GiftLabel(String),
+
+    /// 醒目留言, 不显示留言的人
+    SuperChat {
+        /// 价格, 单位是元
+        price: u32,
+
+        /// 留言内容
+        text: String,
+    },
 }
 
 impl DanmakuLayer {
@@ -119,31 +179,40 @@ impl DanmakuLayer {
         self.rearrange();
     }
 
-    /// 放不下时丢弃
+    /// 加入一条弹幕, 放不下时丢弃
     pub(crate) fn push(&mut self, danmaku: Danmaku) {
-        if !self.settings.is_visible {
-            return;
-        }
-
-        let now = self.epoch.elapsed();
-        let style = TextStyle::new(self.settings.font_size, FONT_WEIGHT);
-        let (text_width, _) = measure(&danmaku.text, &[], style, None);
-        let Some(placement) = self.track.push(now, text_width + GAP, ()) else {
-            return;
+        let content = match danmaku.emoticon_url {
+            Some(url) => Content::Sticker(url),
+            None => Content::Text(segments::split(&danmaku.text, &danmaku.inline_emoticons)),
         };
 
-        self.flying.push_back(Flying {
-            id: self.next_id,
-            text: danmaku.text,
-            color: theme::rgb(danmaku.color),
-            is_self: danmaku.is_self,
-            style,
-            top: placement.top,
-            text_width: text_width + GAP,
-            pane_width: self.width,
-            expires_at: now + DURATION + LINGER,
-        });
-        self.next_id += 1;
+        self.launch(content, theme::rgb(danmaku.color), danmaku.is_self);
+    }
+
+    /// 加入一条礼物消息, 放不下时丢弃
+    pub(crate) fn push_gift(&mut self, gift: &Gift) {
+        let content = match &gift.image_url {
+            Some(url) => Content::Gift {
+                image_url: url.clone(),
+                count: gift.count,
+            },
+            None => Content::GiftLabel(format!(
+                "{} {} {} ×{}",
+                gift.user_name, gift.action, gift.gift_name, gift.count
+            )),
+        };
+
+        self.launch(content, GIFT_COLOR, false);
+    }
+
+    /// 加入一条醒目留言, 放不下时丢弃
+    pub(crate) fn push_super_chat(&mut self, chat: &SuperChat) {
+        let content = Content::SuperChat {
+            price: chat.price,
+            text: chat.text.clone(),
+        };
+
+        self.launch(content, theme::FOREGROUND, false);
     }
 
     /// 清掉已经离开的弹幕
@@ -161,11 +230,53 @@ impl DanmakuLayer {
     }
 
     /// 正在显示的弹幕, 不包括超出窗格底部的
-    pub(crate) fn view(&self) -> impl Iterator<Item = El> + '_ {
+    ///
+    /// `pictures` 提供表情图片, 还没下载好的先留出位置
+    pub(crate) fn view<'a>(
+        &'a self,
+        pictures: Option<&'a Pictures>,
+    ) -> impl Iterator<Item = El> + 'a {
         self.flying
             .iter()
             .filter(|flying| flying.top + flying.style.size <= self.height)
-            .map(Flying::view)
+            .map(move |flying| flying.view(pictures))
+    }
+
+    /// 弹幕里所有图片的地址, 收到后马上开始下载
+    pub(crate) fn image_urls(danmaku: &Danmaku) -> impl Iterator<Item = &str> {
+        let inline = danmaku
+            .inline_emoticons
+            .iter()
+            .map(|emoticon| emoticon.image_url.as_str());
+
+        danmaku.emoticon_url.as_deref().into_iter().chain(inline)
+    }
+
+    /// 排进轨道并开始飞, 放不下时丢弃
+    fn launch(&mut self, content: Content, color: Color, is_self: bool) {
+        if !self.settings.is_visible {
+            return;
+        }
+
+        let now = self.epoch.elapsed();
+        let style = TextStyle::new(self.settings.font_size, FONT_WEIGHT);
+        let width = content_width(&content, style) + GAP;
+        let Some(placement) = self.track.push(now, width, ()) else {
+            return;
+        };
+
+        self.flying.push_back(Flying {
+            id: self.next_id,
+            content,
+            color,
+            is_self,
+            style,
+            top: placement.top,
+            width,
+            pane_width: self.width,
+            expires_at: now + DURATION + LINGER,
+        });
+        self.next_id += 1;
     }
 
     /// 按当前的设置和大小更新轨道
@@ -176,17 +287,28 @@ impl DanmakuLayer {
 }
 
 impl Flying {
-    /// 从右向左移动的文字
-    fn view(&self) -> El {
+    /// 从右向左移动的内容
+    fn view(&self, pictures: Option<&Pictures>) -> El {
         // 滑动的距离以元素宽度为单位, 所以外层和窗格一样宽
-        let end = -self.text_width / self.pane_width.max(1.0);
+        let end = -self.width / self.pane_width.max(1.0);
         let slide =
             LoopSpec::slide(DURATION.as_secs_f64(), [1.0, 0.0], [end, 0.0]).easing(Easing::LINEAR);
-        let content = text(self.text.as_str())
-            .font(self.style)
-            .color(self.color)
-            .text_stroke(1.5, Color::BLACK.alpha(0.7))
-            .nowrap();
+
+        let content = match &self.content {
+            Content::Text(segments) => self.text_view(segments, pictures),
+            Content::Sticker(url) => image(url, self.style.size * STICKER_SCALE, pictures),
+            Content::Gift { image_url, count } => row()
+                .items_center()
+                .gap(GIFT_GAP)
+                .child(image(image_url, self.style.size * GIFT_SCALE, pictures))
+                .children((*count > 1).then(|| self.label(&count_label(*count)))),
+            Content::GiftLabel(label) => row()
+                .px(PADDING)
+                .radius(self.style.size)
+                .fill(Color::BLACK.alpha(0.35))
+                .child(self.label(label)),
+            Content::SuperChat { price, text } => self.super_chat_view(*price, text),
+        };
         // 自己发的加下划线, 方便找到
         let content = if self.is_self {
             content.border_sides([0.0, 0.0, 1.5, 0.0], theme::FOREGROUND)
@@ -204,6 +326,105 @@ impl Flying {
             .loop_times(1)
             .child(content)
     }
+
+    /// 文字和小表情排成一行
+    fn text_view(&self, segments: &[Segment], pictures: Option<&Pictures>) -> El {
+        let size = self.style.size * EMOTICON_SCALE;
+        let children = segments.iter().map(|segment| match segment {
+            Segment::Text(part) => self.label(part),
+            Segment::Emoticon(url) => image(url, size, pictures),
+        });
+
+        row().items_center().children(children)
+    }
+
+    /// 醒目留言: 价格档位的底色, 左边是价格
+    fn super_chat_view(&self, price: u32, content: &str) -> El {
+        let palette = super_chat::palette(price);
+        let badge = row()
+            .h_full()
+            .items_center()
+            .px(PADDING)
+            .py(SUPER_CHAT_PADDING_Y)
+            .fill(palette.badge)
+            .child(
+                text(price_label(price))
+                    .font(self.style)
+                    .color(palette.price)
+                    .nowrap(),
+            );
+        let message = text(content)
+            .font(self.style)
+            .color(Color::WHITE)
+            .nowrap()
+            .px(PADDING)
+            .py(SUPER_CHAT_PADDING_Y);
+
+        row()
+            .items_center()
+            .radius(self.style.size)
+            .clip_rounded(self.style.size)
+            .fill(palette.body)
+            .child(badge)
+            .child(message)
+    }
+
+    /// 带描边的一段文字, 在亮的画面上也看得清
+    fn label(&self, content: &str) -> El {
+        text(content)
+            .font(self.style)
+            .color(self.color)
+            .text_stroke(1.5, Color::BLACK.alpha(0.7))
+            .nowrap()
+    }
+}
+
+/// 正方形的表情图片, 还没下载好时是空的
+fn image(url: &str, size: f32, pictures: Option<&Pictures>) -> El {
+    let frame = el().size(size, size);
+
+    match pictures.and_then(|pictures| pictures.get(url)) {
+        Some(pixels) => frame.pixels_fit(pixels, SurfaceFit::Fit),
+        None => frame,
+    }
+}
+
+/// 内容占的宽度, 不包括后面的空隙
+fn content_width(content: &Content, style: TextStyle) -> f32 {
+    let text_width = |content: &str| measure(content, &[], style, None).0;
+
+    match content {
+        Content::Text(segments) => segments
+            .iter()
+            .map(|segment| match segment {
+                Segment::Text(part) => text_width(part),
+                Segment::Emoticon(_) => style.size * EMOTICON_SCALE,
+            })
+            .sum(),
+        Content::Sticker(_) => style.size * STICKER_SCALE,
+        Content::Gift { count, .. } => {
+            let count_width = if *count > 1 {
+                GIFT_GAP + text_width(&count_label(*count))
+            } else {
+                0.0
+            };
+            style.size * GIFT_SCALE + count_width
+        }
+        Content::GiftLabel(label) => text_width(label) + PADDING * 2.0,
+        Content::SuperChat { price, text } => {
+            text_width(&price_label(*price)) + text_width(text) + PADDING * 4.0
+        }
+    }
+}
+
+/// 礼物的数量, 只有一个时不显示
+fn count_label(count: u32) -> String {
+    format!("×{count}")
+}
+
+/// 醒目留言左边的价格
+fn price_label(price: u32) -> String {
+    format!("￥{price}")
 }
 
 /// 轨道计算需要的参数
@@ -240,7 +461,7 @@ mod tests {
         });
         layer.resize(640.0, 360.0);
         layer.push(danmaku("你好"));
-        assert_eq!(layer.view().count(), 0);
+        assert_eq!(layer.view(None).count(), 0);
     }
 
     /// 同时到达的弹幕超过行数时, 多出来的丢弃
@@ -251,6 +472,13 @@ mod tests {
         for _ in 0..5 {
             layer.push(danmaku("你好"));
         }
-        assert_eq!(layer.view().count(), 3);
+        assert_eq!(layer.view(None).count(), 3);
+    }
+
+    #[test]
+    fn sticker_is_as_wide_as_its_image() {
+        let style = TextStyle::new(20.0, FONT_WEIGHT);
+        let sticker = Content::Sticker("url".to_owned());
+        assert_eq!(content_width(&sticker, style), 20.0 * STICKER_SCALE);
     }
 }

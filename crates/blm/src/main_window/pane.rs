@@ -139,7 +139,7 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_
     let danmaku = el()
         .key("danmaku")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .children(live.danmaku.view());
+        .children(live.danmaku.view(window.pictures.as_ref()));
 
     el().key(format!("live/{}", live.id.0))
         .fill(Color::BLACK)
@@ -164,9 +164,8 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_
             });
         })
         .children(picture)
-        // 弹幕放在名字后面, 画在名字上面, 名字不会挡住弹幕
-        .child(info_view(window, live, reserved))
         .child(danmaku)
+        .child(info_view(window, live, reserved))
         .children(status_view(&live.playback))
         .child(controls::view(window, pane, live, frame.width))
 }

@@ -14,7 +14,7 @@ mod session;
 
 use std::time::Duration;
 
-use blm_api::Room;
+use blm_api::{LiveEvent, Room};
 use blm_layout::{LayoutError, PaneId, Preset};
 use blm_ui::{Glass, Origin, avatar, glass, theme};
 use rune::{
@@ -31,7 +31,7 @@ use self::search::{Purpose, Search};
 use crate::accounts::{AccountId, Accounts};
 use crate::background::{Message, Services, Task};
 use crate::library::Library;
-use crate::live::{Live, LiveId, LiveMessage, MasterVolume};
+use crate::live::{DanmakuLayer, Live, LiveId, LiveMessage, MasterVolume};
 use crate::panes::Panes;
 use crate::pictures::Pictures;
 use crate::saved::{self, Loaded, Saved, SavedWindow, Saver};
@@ -370,11 +370,23 @@ impl MainWindow {
             return;
         };
 
-        if let LiveMessage::Room(room) = &message {
-            if let (Some(pictures), Some(services)) = (&mut self.pictures, &self.services) {
-                pictures.request(&room.avatar_url, services);
+        // 图片在后台下载, 收到消息时就开始, 显示时多半已经好了
+        match &message {
+            LiveMessage::Room(room) => {
+                self.request_picture(&room.avatar_url);
+                self.library.insert(room.clone());
             }
-            self.library.insert(room.clone());
+            LiveMessage::Event(LiveEvent::Danmaku(danmaku)) => {
+                for url in DanmakuLayer::image_urls(danmaku) {
+                    self.request_picture(url);
+                }
+            }
+            LiveMessage::Event(LiveEvent::Gift(gift)) => {
+                if let Some(url) = &gift.image_url {
+                    self.request_picture(url);
+                }
+            }
+            _ => {}
         }
         self.with_live(pane, |live, services| live.receive(message, services));
     }
