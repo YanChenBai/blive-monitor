@@ -12,6 +12,12 @@ use super::DanmakuSettings;
 /// 从右侧出现到完全离开左侧的时间
 const DURATION: Duration = Duration::from_secs(9);
 
+/// 飞完之后再留这么久才删除
+///
+/// 动画按界面的时钟走, 界面忙的时候会比系统时间慢; 按系统时间准时删除,
+/// 慢下来的弹幕会在半路突然消失. 飞完的弹幕停在画面左边外面, 多留一会看不见
+const LINGER: Duration = Duration::from_secs(5);
+
 /// 弹幕之间的空隙, 算在前一条的宽度里
 const GAP: f32 = 16.0;
 
@@ -135,7 +141,7 @@ impl DanmakuLayer {
             top: placement.top,
             text_width: text_width + GAP,
             pane_width: self.width,
-            expires_at: now + DURATION,
+            expires_at: now + DURATION + LINGER,
         });
         self.next_id += 1;
     }
@@ -194,6 +200,8 @@ impl Flying {
             .w(self.pane_width)
             .a11y_hidden()
             .looping(slide)
+            // 只飞一次: 一直循环的话, 界面追赶落下的时间时会绕回开头
+            .loop_times(1)
             .child(content)
     }
 }
