@@ -1,7 +1,7 @@
 //! 拖动窗格：放到中间交换，放到边缘切出新窗格。
 
 use blm_layout::{Layout, MAX_PANES, PaneId, Rect, Side};
-use blm_ui::{avatar, theme};
+use blm_ui::theme;
 use rune::{Anim, Drag, El, Phase, Transition, Tx, col, row, text};
 
 use super::MainWindow;
@@ -217,7 +217,7 @@ pub(super) fn dragged_view(window: &MainWindow) -> Option<El> {
             .fill(theme::CARD)
             .border(1.0, theme::BORDER)
             .shadow(8.0, 24.0, theme::SHADOW)
-            .child(avatar(&room.name, None, AVATAR))
+            .child(window.avatar(room, AVATAR))
             .child(
                 text(room.name.as_str())
                     .font(theme::TEXT_STRONG)

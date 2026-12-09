@@ -145,7 +145,7 @@ pub(super) fn view(window: &MainWindow) -> El {
         let rows = entries
             .iter()
             .enumerate()
-            .map(|(index, entry)| entry_view(index, entry, index == selected));
+            .map(|(index, entry)| entry_view(window, index, entry, index == selected));
 
         col()
             .key("search/list")
@@ -185,10 +185,14 @@ fn entry_key(entry: &Entry<'_>) -> String {
     format!("search/room/{}", entry.room_id())
 }
 
-fn entry_view(index: usize, entry: &Entry<'_>, is_selected: bool) -> El {
+fn entry_view(window: &MainWindow, index: usize, entry: &Entry<'_>, is_selected: bool) -> El {
     let (name, detail, is_live) = match entry {
         Entry::Known(room) => (room.name.clone(), room.title.clone(), room.is_live),
         Entry::New(id) => (format!("直播间 {id}"), "打开新的直播间".to_owned(), false),
+    };
+    let avatar = match entry {
+        Entry::Known(room) => window.avatar(room, AVATAR),
+        Entry::New(_) => avatar(&name, None, AVATAR),
     };
     let status = is_live.then(|| {
         text("直播中")
@@ -225,7 +229,7 @@ fn entry_view(index: usize, entry: &Entry<'_>, is_selected: bool) -> El {
         .cursor(Cursor::Pointer)
         .hover_fill(theme::CARD)
         .on_press_tx(move |window: &mut MainWindow, tx| submit(window, index, tx))
-        .child(avatar(&name, None, AVATAR))
+        .child(avatar)
         .child(labels)
         .child(spacer())
         .children(status);

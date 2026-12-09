@@ -1,7 +1,7 @@
 //! 一个窗格：画面、弹幕、名字和播放状态。
 
 use blm_layout::PaneId;
-use blm_ui::{avatar, icons, theme};
+use blm_ui::{icons, theme};
 use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
 use super::rearrange::Gesture;
@@ -162,7 +162,7 @@ fn live_view(
         .children(picture)
         .child(danmaku)
         .children(status_view(&live.playback))
-        .child(info_view(live, reserved))
+        .child(info_view(window, live, reserved))
         .child(controls::view(pane, live, frame.width))
 }
 
@@ -171,7 +171,7 @@ pub(super) fn hover_group(pane: PaneId) -> String {
     format!("pane/{pane:?}")
 }
 
-fn info_view(live: &Live, reserved: f32) -> El {
+fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
     let Some(room) = &live.room else {
         return el();
     };
@@ -188,7 +188,7 @@ fn info_view(live: &Live, reserved: f32) -> El {
         .gradient(Color::BLACK.alpha(SHADE), Color::TRANSPARENT)
         .group_opacity(0.0, 1.0)
         .hover_motion(theme::ENTER, theme::EXIT)
-        .child(avatar(&room.name, None, AVATAR))
+        .child(window.avatar(room, AVATAR))
         .child(
             text(room.name.as_str())
                 .font(theme::TEXT_STRONG)

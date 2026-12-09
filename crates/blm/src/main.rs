@@ -8,6 +8,7 @@ mod library;
 mod live;
 mod main_window;
 mod panes;
+mod pictures;
 
 use tracing_subscriber::EnvFilter;
 

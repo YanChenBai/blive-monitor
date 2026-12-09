@@ -11,8 +11,9 @@ mod search;
 
 use std::time::Duration;
 
+use blm_api::Room;
 use blm_layout::{LayoutError, PaneId, Preset};
-use blm_ui::theme;
+use blm_ui::{avatar, theme};
 use rune::{
     App, AppSpec, Color, Cx, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker, el, row, text,
 };
@@ -24,6 +25,7 @@ use crate::background::{Message, Services};
 use crate::library::Library;
 use crate::live::{Live, LiveId, LiveMessage, LiveSettings};
 use crate::panes::Panes;
+use crate::pictures::Pictures;
 
 const INITIAL_SIZE: (f32, f32) = (1280.0, 720.0);
 
@@ -52,6 +54,7 @@ pub(crate) fn run() {
 struct MainWindow {
     /// 启动后台线程失败时为空，这时只能显示原因。
     services: Option<Services>,
+    pictures: Option<Pictures>,
     panes: Panes<Live>,
 
     /// 换到更小的布局时放不下的直播，换回来时恢复。
@@ -89,6 +92,7 @@ impl MainWindow {
     fn new() -> Self {
         Self {
             services: None,
+            pictures: None,
             panes: Panes::new(Preset::Four),
             parked: Vec::new(),
             library: Library::default(),
@@ -106,6 +110,8 @@ impl MainWindow {
     }
 
     fn set_up(&mut self, waker: Waker) {
+        self.pictures = Some(Pictures::new(waker.clone()));
+
         match Services::new(waker) {
             Ok(services) => self.services = Some(services),
             Err(error) => {
@@ -121,6 +127,10 @@ impl MainWindow {
     /// 处理后台消息、播放器事件和定时，有变化时返回 `true`。
     fn poll(&mut self, seconds: f64, tx: &mut Tx) -> bool {
         let mut has_changed = self.receive_messages();
+
+        if let Some(pictures) = &mut self.pictures {
+            has_changed |= pictures.poll();
+        }
 
         if let Some(services) = &self.services {
             for live in self.panes.contents_mut() {
@@ -147,26 +157,50 @@ impl MainWindow {
     }
 
     fn receive_messages(&mut self) -> bool {
-        let Some(services) = &self.services else {
-            return false;
-        };
-
         let mut has_changed = false;
-        while let Some(Message::Live(id, message)) = services.background.next_message() {
-            // 已经移出的直播可能还有消息在路上
-            let Some(pane) = self.panes.find(|live| live.id == id) else {
-                continue;
-            };
-            if let LiveMessage::Room(room) = &message {
-                self.library.insert(room.clone());
-            }
-            if let Some(live) = self.panes.get_mut(pane) {
-                live.receive(message, services);
-            }
+
+        while let Some(message) = self
+            .services
+            .as_ref()
+            .and_then(|services| services.background.next_message())
+        {
             has_changed = true;
+            match message {
+                Message::Live(id, message) => self.receive_live(id, message),
+                Message::Picture(url, result) => {
+                    if let Some(pictures) = &mut self.pictures {
+                        pictures.receive(url, result);
+                    }
+                }
+            }
         }
 
         has_changed
+    }
+
+    fn receive_live(&mut self, id: LiveId, message: LiveMessage) {
+        // 已经移出的直播可能还有消息在路上
+        let Some(pane) = self.panes.find(|live| live.id == id) else {
+            return;
+        };
+
+        if let LiveMessage::Room(room) = &message {
+            if let (Some(pictures), Some(services)) = (&mut self.pictures, &self.services) {
+                pictures.request(&room.avatar_url, services);
+            }
+            self.library.insert(room.clone());
+        }
+        self.with_live(pane, |live, services| live.receive(message, services));
+    }
+
+    /// 主播头像，还没有下载好时显示名字的第一个字。
+    fn avatar(&self, room: &Room, size: f32) -> El {
+        let pixels = self
+            .pictures
+            .as_ref()
+            .and_then(|pictures| pictures.get(&room.avatar_url));
+
+        avatar(&room.name, pixels, size)
     }
 
     fn handle_key(&mut self, event: &KeyEvent, _tx: &mut Tx) -> bool {

@@ -4,7 +4,7 @@ use std::future::Future;
 use std::sync::mpsc;
 
 use anyhow::Context;
-use blm_api::Client;
+use blm_api::{ApiError, Client};
 use rune::Waker;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
@@ -17,6 +17,9 @@ const WORKER_THREADS: usize = 2;
 /// 后台任务的结果，由界面线程在 `poll` 里处理。
 pub(crate) enum Message {
     Live(LiveId, LiveMessage),
+
+    /// 图片地址和下载结果。
+    Picture(String, Result<Vec<u8>, ApiError>),
 }
 
 /// 各个直播共用的接口和后台任务。
