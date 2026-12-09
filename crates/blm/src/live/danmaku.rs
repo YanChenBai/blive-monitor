@@ -35,9 +35,10 @@ const FONT_WEIGHT: f32 = 700.0;
 const EMOTICON_SCALE: f32 = 1.3;
 
 /// 大表情的边长是字号的几倍
-///
-/// 比一行高, 会压到下一行一点, 太小了看不清
-const STICKER_SCALE: f32 = 2.4;
+const STICKER_SCALE: f32 = 1.8;
+
+/// 大表情最大的边长; 字号调大时不跟着无限变大, 免得盖住画面
+const MAX_STICKER: f32 = 44.0;
 
 /// 礼物和醒目留言里文字两边的空白
 const PADDING: f32 = 10.0;
@@ -296,7 +297,7 @@ impl Flying {
 
         let content = match &self.content {
             Content::Text(segments) => self.text_view(segments, pictures),
-            Content::Sticker(url) => image(url, self.style.size * STICKER_SCALE, pictures),
+            Content::Sticker(url) => image(url, sticker_size(self.style), pictures),
             Content::Gift { image_url, count } => row()
                 .items_center()
                 .gap(GIFT_GAP)
@@ -389,6 +390,11 @@ fn image(url: &str, size: f32, pictures: Option<&Pictures>) -> El {
     }
 }
 
+/// 大表情的边长, 随字号变化, 但不超过上限
+fn sticker_size(style: TextStyle) -> f32 {
+    (style.size * STICKER_SCALE).min(MAX_STICKER)
+}
+
 /// 内容占的宽度, 不包括后面的空隙
 fn content_width(content: &Content, style: TextStyle) -> f32 {
     let text_width = |content: &str| measure(content, &[], style, None).0;
@@ -401,7 +407,7 @@ fn content_width(content: &Content, style: TextStyle) -> f32 {
                 Segment::Emoticon(_) => style.size * EMOTICON_SCALE,
             })
             .sum(),
-        Content::Sticker(_) => style.size * STICKER_SCALE,
+        Content::Sticker(_) => sticker_size(style),
         Content::Gift { count, .. } => {
             let count_width = if *count > 1 {
                 GIFT_GAP + text_width(&count_label(*count))
@@ -480,5 +486,11 @@ mod tests {
         let style = TextStyle::new(20.0, FONT_WEIGHT);
         let sticker = Content::Sticker("url".to_owned());
         assert_eq!(content_width(&sticker, style), 20.0 * STICKER_SCALE);
+    }
+
+    #[test]
+    fn sticker_stops_growing_with_large_fonts() {
+        let style = TextStyle::new(36.0, FONT_WEIGHT);
+        assert_eq!(sticker_size(style), MAX_STICKER);
     }
 }
