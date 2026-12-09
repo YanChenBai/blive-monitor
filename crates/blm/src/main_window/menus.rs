@@ -9,9 +9,6 @@ use super::search::Purpose;
 use super::{MainWindow, Overlay};
 use crate::live::Live;
 
-/// 弹层对齐的元素, 放在鼠标的位置
-const ANCHOR: &str = "menu-anchor";
-
 /// 可以选择的布局和读屏软件读出的名字
 const PRESETS: [(Preset, &str); 8] = [
     (Preset::One, "1 格"),
@@ -59,7 +56,9 @@ pub(super) fn pane_menu(window: &MainWindow, pane: PaneId, x: f32, y: f32) -> Ve
         .chain(directions(window, pane))
         .chain([menu_separator(), layouts]);
 
-    at_point("menu", x, y, menu_panel("窗格", items))
+    let key = format!("menu/{pane:?}");
+
+    at_point(&key, x, y, menu_panel("窗格", items))
 }
 
 /// 有直播的窗格的菜单项
@@ -269,11 +268,16 @@ fn is_same_rect(first: Rect, second: Rect) -> bool {
 }
 
 /// 在窗口里的一个点旁边显示弹层
+///
+/// 位置和 `key` 都算进标识: 在别处再打开时是新的弹层, 在原地弹出,
+/// 而不是从上一个位置滑过去或者从上一个大小变过去
 fn at_point(key: &str, x: f32, y: f32, content: El) -> Vec<El> {
-    let anchor = el().key(ANCHOR).absolute(x, y).size(1.0, 1.0);
+    let key = format!("{key}@{x:.0},{y:.0}");
+    let anchor_key = format!("{key}/anchor");
+    let anchor = el().key(anchor_key.as_str()).absolute(x, y).size(1.0, 1.0);
     let popover = popover(
         key,
-        ANCHOR,
+        anchor_key,
         rune::Side::Bottom,
         Align::Start,
         content,
