@@ -1,4 +1,4 @@
-use rune::{El, Pixels, SurfaceFit, TextStyle, el, text};
+use rune::{Color, El, Pixels, SurfaceFit, TextStyle, el, text};
 
 use crate::theme;
 
@@ -16,6 +16,9 @@ pub fn avatar(name: &str, image: Option<&Pixels>, size: f32) -> El {
         .fill(theme::HIGHLIGHT)
         .clip_rounded(size / 2.0)
         .radius(size / 2.0)
+        // 一圈淡淡的亮边, 头像在深色画面上也有轮廓
+        .border(1.5, Color::WHITE.alpha(0.22))
+        .shadow(2.0, 6.0, Color::BLACK.alpha(0.4))
         .a11y_hidden();
 
     if let Some(image) = image {

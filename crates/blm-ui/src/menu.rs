@@ -1,5 +1,6 @@
 use rune::{El, Icon, Side, col, el, icon, row, spacer, text};
 
+use crate::list::{list_item, separator};
 use crate::{button, icon_button, icons, theme};
 
 /// 菜单的最小宽度, 避免短文字时太窄
@@ -17,14 +18,8 @@ pub fn menu_panel(label: &str, items: impl IntoIterator<Item = El>) -> El {
 
 /// 一行操作, 用 [`El::on_press`] 设置
 pub fn menu_item(key: impl Into<String>, glyph: &'static Icon, label: &str) -> El {
-    button::pressable(row(), key, label)
+    list_item(key, label)
         .role("menuitem")
-        .justify_start()
-        .w_full()
-        .h(32.0)
-        .px(8.0)
-        .gap(8.0)
-        .hover_fill(theme::HIGHLIGHT)
         .child(icon(glyph, theme::ICON).color(theme::MUTED))
         .child(
             text(label)
@@ -37,9 +32,7 @@ pub fn menu_item(key: impl Into<String>, glyph: &'static Icon, label: &str) -> E
 /// 分隔线
 #[must_use]
 pub fn menu_separator() -> El {
-    el().w_full()
-        .py(4.0)
-        .child(el().w_full().h(1.0).fill(theme::BORDER))
+    separator()
 }
 
 /// 一行四个方向的箭头, 依次是左, 上, 下, 右, 和键盘的方向键一致

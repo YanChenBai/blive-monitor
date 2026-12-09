@@ -1,13 +1,17 @@
-use rune::{Align, El, Side, Transition, col};
+use rune::{Align, El, Side, Transition, Vec2, col};
 
+use crate::glass::{Glass, glass};
 use crate::theme;
 
 /// 弹层和锚点之间的距离
 const GAP: f32 = 6.0;
 
+/// 弹层刚出现时的大小比例
+const POP_SCALE: f32 = 0.9;
+
 /// 在 `anchor` 旁边显示弹层, 放不下时换到另一侧
 ///
-/// 点外面或按 Esc 时调用 `close`
+/// 从靠近锚点的地方长出来; 点外面或按 Esc 时调用 `close`
 ///
 /// 返回值要挂在窗口的最外层, 否则会被上层元素裁掉
 pub fn popover<S: 'static>(
@@ -18,24 +22,41 @@ pub fn popover<S: 'static>(
     content: El,
     close: impl Fn(&mut S) + 'static,
 ) -> El {
-    surface(content)
+    surface(content, side, align)
         .key(key)
         .anchored_fit(anchor, side, align, GAP)
         .modal(true, close)
 }
 
 /// 弹层的外观和出现动画, 用于悬停显示等不需要拦住外面操作的弹层
+///
+/// `side` 和 `align` 是弹层在锚点的哪一侧, 怎么对齐, 弹层从靠近锚点的地方长出来
 #[must_use]
-pub fn surface(content: El) -> El {
-    col()
-        .fill(theme::BACKGROUND)
-        .border(1.0, theme::BORDER)
+pub fn surface(content: El, side: Side, align: Align) -> El {
+    let panel = col()
         .radius(theme::RADIUS_POPOVER)
-        .shadow(8.0, 24.0, theme::SHADOW)
-        .padding(4.0)
-        .transition(Transition::opacity())
-        .transition_motion(theme::ENTER, theme::EXIT)
-        .child(content)
+        .padding(theme::POPOVER_PADDING)
+        .transition(Transition::scale_anchor(POP_SCALE, grow_from(side, align)))
+        .transition_motion(theme::POP, theme::EXIT)
+        .child(content);
+
+    glass(panel, Glass::Regular)
+}
+
+/// 弹层缩放的中心, 在靠近锚点的边上, 用弹层自身的比例表示
+fn grow_from(side: Side, align: Align) -> Vec2 {
+    let along = match align {
+        Align::Start => 0.0,
+        Align::End => 1.0,
+        _ => 0.5,
+    };
+
+    match side {
+        Side::Top => Vec2::new(along, 1.0),
+        Side::Bottom => Vec2::new(along, 0.0),
+        Side::Left => Vec2::new(1.0, along),
+        Side::Right => Vec2::new(0.0, along),
+    }
 }
 
 #[cfg(test)]

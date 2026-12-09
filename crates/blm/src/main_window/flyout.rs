@@ -106,7 +106,7 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
     };
 
     Some(
-        surface(content)
+        surface(content, Side::Top, Align::Center)
             .key(format!("flyout/{pane:?}/{kind:?}"))
             .anchored_fit(anchor_key(pane, kind), Side::Top, Align::Center, GAP)
             .hover_group_shared(pane::hover_group(pane))

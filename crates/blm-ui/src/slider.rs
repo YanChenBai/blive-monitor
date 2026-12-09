@@ -1,18 +1,22 @@
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use rune::{Cursor, El, Orientation, el};
+use rune::{Color, Cursor, El, Orientation, el};
 
+use crate::glass::{raised, sunken};
 use crate::theme;
 
 /// 滑块的直径
-const KNOB: f32 = 14.0;
+const KNOB: f32 = 18.0;
 
 /// 轨道的粗细
-const TRACK: f32 = 4.0;
+const TRACK: f32 = 6.0;
 
 /// 滑条的宽度 (横向时是高度), 比滑块大一些方便点中
-const THICKNESS: f32 = 20.0;
+const THICKNESS: f32 = 24.0;
+
+/// 悬停时滑块变亮的倍数
+const HOVER_BRIGHTNESS: f32 = 1.08;
 
 /// 在一个范围里选择数值, 支持拖动, 滚轮和方向键
 pub struct Slider {
@@ -120,6 +124,8 @@ impl Slider {
             .radius(THICKNESS / 2.0)
             .focus_ring(2.0, 0.0, theme::FOCUS)
             .cursor(Cursor::Pointer)
+            .hover_brightness(HOVER_BRIGHTNESS)
+            .hover_motion(theme::HOVER, theme::HOVER)
             .on_drag(move |state: &mut S, event, _| {
                 // 取消时鼠标位置没有意义, 保留最后的数值
                 if event.cancelled() {
@@ -157,33 +163,31 @@ impl Slider {
         let bar_offset = (THICKNESS - TRACK) / 2.0;
         let knob_offset = (THICKNESS - KNOB) / 2.0;
 
-        let bar = |start: f32, length: f32, color| {
+        let bar = |start: f32, length: f32| {
             let (x, y) = self.oriented(start, bar_offset);
             let (width, height) = self.oriented(length, TRACK);
-            el().absolute(x, y)
-                .size(width, height)
-                .radius(TRACK / 2.0)
-                .fill(color)
+            el().absolute(x, y).size(width, height).radius(TRACK / 2.0)
         };
-        let (filled_start, knob_start) = if self.is_vertical {
-            let start = self.length - KNOB - travel;
-            (start + KNOB / 2.0, start)
+        let filled = bar(filled_start_of(self, travel), travel + KNOB / 2.0)
+            .fill(theme::ACCENT)
+            .gradient(theme::ACCENT_LIGHT, theme::ACCENT);
+        let knob_start = if self.is_vertical {
+            self.length - KNOB - travel
         } else {
-            (0.0, travel)
+            travel
         };
         let (knob_x, knob_y) = self.oriented(knob_start, knob_offset);
+        let knob = el()
+            .absolute(knob_x, knob_y)
+            .size(KNOB, KNOB)
+            .radius(KNOB / 2.0);
 
         el().w_full()
             .h_full()
             .a11y_hidden()
-            .child(bar(0.0, self.length, theme::FAINT.alpha(0.5)))
-            .child(bar(filled_start, travel + KNOB / 2.0, theme::FOREGROUND))
-            .child(
-                el().absolute(knob_x, knob_y)
-                    .size(KNOB, KNOB)
-                    .radius(KNOB / 2.0)
-                    .fill(theme::FOREGROUND),
-            )
+            .child(sunken(bar(0.0, self.length)))
+            .child(filled)
+            .child(raised(knob, Color::WHITE, theme::rgb(0xc8c8d0)))
     }
 
     /// 把"沿滑条方向, 垂直滑条方向"换成"横, 竖"
@@ -193,6 +197,15 @@ impl Slider {
         } else {
             (along, across)
         }
+    }
+}
+
+/// 已选部分的起点: 横向从左端开始, 竖向从滑块中心开始往下
+fn filled_start_of(slider: &Slider, travel: f32) -> f32 {
+    if slider.is_vertical {
+        slider.length - KNOB / 2.0 - travel
+    } else {
+        0.0
     }
 }
 
