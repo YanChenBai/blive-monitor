@@ -60,11 +60,26 @@ pub(super) struct Composer {
     /// 正在查询表情
     pub(super) emoticon_requests: HashMap<u64, Task>,
 
-    /// 表情弹层里选中的表情包, 没选过时显示第一个
-    pub(super) emoticon_tab: Option<u64>,
+    /// 表情弹层里选中的标签, 没选过时显示常用, 没有常用时显示第一个表情包
+    pub(super) emoticon_tab: Option<EmoticonTab>,
+
+    /// 最近发过的表情的标识, 最近的在前
+    pub(super) recent_emoticons: Vec<String>,
 
     /// 正在输入的窗格, 这时控件不隐藏
     focused: Option<PaneId>,
+}
+
+/// 表情弹层的标签
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum EmoticonTab {
+    /// 最近发过的表情
+    Recent,
+
+    /// 第几个表情包
+    ///
+    /// 用位置而不是表情包编号: 编号不保证唯一, 重复时两个标签会同时显示选中
+    Package(usize),
 }
 
 impl Composer {
