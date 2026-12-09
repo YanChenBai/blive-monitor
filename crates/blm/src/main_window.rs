@@ -284,6 +284,7 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .children(panes)
         .children(divider::view(window, size))
         .children(rearrange::view(window, size))
+        .children(rearrange::dragged_view(window))
         .child(caption::view(window, cx.is_maximized()))
         .children(flyout::view(window))
         .children(overlay_view(window))

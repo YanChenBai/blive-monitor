@@ -4,12 +4,16 @@ use blm_layout::PaneId;
 use blm_ui::{avatar, icons, theme};
 use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
+use super::rearrange::Gesture;
 use super::search::Purpose;
 use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rearrange};
 use crate::live::{Live, Playback};
 
 const AVATAR: f32 = 24.0;
 const EMPTY_ICON: f32 = 24.0;
+
+/// 正在拖动的窗格留在原处的画面。
+const DRAGGED_OPACITY: f32 = 0.4;
 
 /// 名字和控制条后面渐变的不透明度。
 const SHADE: f32 = 0.75;
@@ -37,6 +41,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Optio
         frame(window, pane, size)?
     };
 
+    let is_dragged = matches!(window.gesture, Some(Gesture::Move { source, .. }) if source == pane);
     let content = match window.panes.get(pane) {
         Some(live) => live_view(window, pane, live, frame, size.0),
         None => empty_view(pane),
@@ -53,6 +58,8 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Optio
         .clip_rounded(0.0)
         .frame_motion(theme::PANE)
         .paint_order(i16::from(is_solo))
+        .opacity(if is_dragged { DRAGGED_OPACITY } else { 1.0 })
+        .opacity_motion(theme::HOVER)
         .on_secondary_press(move |window: &mut MainWindow, point, _| {
             window.flyout.close();
             window.overlay = Some(Overlay::PaneMenu {

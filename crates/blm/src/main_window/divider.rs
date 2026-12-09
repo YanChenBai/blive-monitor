@@ -10,7 +10,9 @@ use super::rearrange::Gesture;
 /// 可以按住的宽度，比看得见的缝宽。
 const THICKNESS: f32 = 8.0;
 
-const HIGHLIGHT_OPACITY: f32 = 0.6;
+/// 悬停和拖动时显示的细线。
+const LINE: f32 = 2.0;
+const LINE_OPACITY: f32 = 0.7;
 
 /// 分隔线停住以后，鼠标再往前这么多（占窗口的比例）就合并。
 const MERGE_OVERSHOOT: f32 = 0.04;
@@ -47,6 +49,11 @@ fn divider_view(divider: Divider, rect: Rect, size: (f32, f32)) -> El {
     let (x, y) = (rect.x * size.0, rect.y * size.1);
     let (width, height) = (rect.width * size.0, rect.height * size.1);
     let half = THICKNESS / 2.0;
+    let offset = (THICKNESS - LINE) / 2.0;
+    let line = match divider.axis {
+        Axis::Horizontal => el().absolute(offset, 0.0).size(LINE, height),
+        Axis::Vertical => el().absolute(0.0, offset).size(width, LINE),
+    };
     let element = match divider.axis {
         Axis::Horizontal => el()
             .absolute(x + width - half, y)
@@ -60,11 +67,15 @@ fn divider_view(divider: Divider, rect: Rect, size: (f32, f32)) -> El {
 
     element
         .key(format!("divider/{:?}/{:?}", divider.pane, divider.axis))
-        .hover_fill(theme::FOREGROUND.alpha(HIGHLIGHT_OPACITY))
-        .hover_motion(theme::HOVER, theme::HOVER)
+        .hover_group()
         .on_drag(move |window: &mut MainWindow, drag, tx| {
             handle_drag(window, divider, drag, tx);
         })
+        .child(
+            line.fill(theme::FOREGROUND.alpha(LINE_OPACITY))
+                .group_opacity(0.0, 1.0)
+                .hover_motion(theme::HOVER, theme::HOVER),
+        )
 }
 
 fn handle_drag(window: &mut MainWindow, divider: Divider, drag: &mut Drag, tx: &mut Tx) {

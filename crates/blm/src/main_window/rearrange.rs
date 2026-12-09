@@ -1,8 +1,8 @@
 //! 拖动窗格：放到中间交换，放到边缘切出新窗格。
 
 use blm_layout::{Layout, MAX_PANES, PaneId, Rect, Side};
-use blm_ui::theme;
-use rune::{Drag, El, Phase, Tx, col, text};
+use blm_ui::{avatar, theme};
+use rune::{Anim, Drag, El, Phase, Transition, Tx, col, row, text};
 
 use super::MainWindow;
 use crate::panes::Zone;
@@ -13,7 +13,16 @@ const THRESHOLD: f32 = 6.0;
 /// 离边缘不超过窗格这么大的比例时，切出新窗格。
 const EDGE_FRACTION: f32 = 0.25;
 
-const HIGHLIGHT_OPACITY: f32 = 0.25;
+/// 压暗目标区域。用浅色会在白底画面上看不见。
+const HIGHLIGHT_OPACITY: f32 = 0.5;
+const HIGHLIGHT_INSET: f32 = 8.0;
+const BORDER_OPACITY: f32 = 0.6;
+const LABEL_OPACITY: f32 = 0.85;
+
+/// 鼠标和跟着它的头像之间的距离。
+const POINTER_GAP: f32 = 12.0;
+
+const AVATAR: f32 = 24.0;
 
 /// 正在拖动、松手后会发生的改变。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,6 +31,9 @@ pub(super) enum Gesture {
     Move {
         source: PaneId,
         target: Option<(PaneId, Zone)>,
+
+        /// 鼠标位置，占窗口宽高的比例。
+        point: (f32, f32),
     },
 
     /// 拖动分隔线越过空窗格，松手后向这一侧扩大。
@@ -41,10 +53,13 @@ pub(super) fn handle_drag(window: &mut MainWindow, source: PaneId, drag: &Drag, 
 
             let [x, y] = drag.window_point();
             let point = (x / window.size.0, y / window.size.1);
+            // 拖动中默认不做动画，这里让预览在各个位置之间平滑移动
+            tx.animated();
             window.flyout.close();
             window.gesture = Some(Gesture::Move {
                 source,
                 target: target(window, source, point),
+                point,
             });
         }
         Phase::Up => {
@@ -123,9 +138,9 @@ pub(super) fn view(window: &MainWindow, size: (f32, f32)) -> Option<El> {
             let (pane, zone) = target?;
             let rect = layout.rect(pane)?;
             match zone {
-                Zone::Center if window.panes.get(pane).is_none() => (rect, "松手放到这里"),
-                Zone::Center => (rect, "松手交换"),
-                Zone::Edge(side) => (half(rect, side), "松手切出窗格"),
+                Zone::Center if window.panes.get(pane).is_none() => (rect, "移到这里"),
+                Zone::Center => (rect, "交换"),
+                Zone::Edge(side) => (half(rect, side), "放到这一侧"),
             }
         }
         Gesture::Merge { pane, side } => {
@@ -133,23 +148,80 @@ pub(super) fn view(window: &MainWindow, size: (f32, f32)) -> Option<El> {
             merged
                 .grow(pane, side, |pane| window.panes.get(pane).is_none())
                 .ok()?;
-            (merged.rect(pane)?, "松手合并")
+            (merged.rect(pane)?, "合并")
         }
     };
 
+    Some(highlight_view(rect, label, size))
+}
+
+fn highlight_view(rect: Rect, label: &str, size: (f32, f32)) -> El {
+    let label = row()
+        .px(12.0)
+        .py(6.0)
+        .radius(theme::RADIUS_POPOVER)
+        .fill(theme::BACKGROUND.alpha(LABEL_OPACITY))
+        .child(
+            text(label)
+                .font(theme::TEXT)
+                .color(theme::FOREGROUND)
+                .nowrap(),
+        );
+
+    // 内缩一点，看起来是放进窗格里，而不是盖住它
+    col()
+        .key("drop-highlight")
+        .absolute(
+            rect.x * size.0 + HIGHLIGHT_INSET,
+            rect.y * size.1 + HIGHLIGHT_INSET,
+        )
+        .size(
+            rect.width * size.0 - HIGHLIGHT_INSET * 2.0,
+            rect.height * size.1 - HIGHLIGHT_INSET * 2.0,
+        )
+        .center()
+        .radius(theme::RADIUS_MODAL)
+        .fill(theme::BACKGROUND.alpha(HIGHLIGHT_OPACITY))
+        .border(1.0, theme::FOREGROUND.alpha(BORDER_OPACITY))
+        .frame_motion(theme::ENTER)
+        .transition(Transition::opacity())
+        .transition_motion(theme::ENTER, theme::EXIT)
+        .child(label)
+}
+
+/// 跟着鼠标的主播头像和名字。
+pub(super) fn dragged_view(window: &MainWindow) -> Option<El> {
+    let Some(Gesture::Move { source, point, .. }) = window.gesture else {
+        return None;
+    };
+    let room = window.panes.get(source)?.room.as_ref()?;
+    let (x, y) = (point.0 * window.size.0, point.1 * window.size.1);
+    let top = Some(y + POINTER_GAP);
+    // 右半边放到鼠标左侧，避免超出窗口
+    let element = if point.0 > 0.5 {
+        row().pin(None, top, Some(window.size.0 - x + POINTER_GAP), None)
+    } else {
+        row().pin(Some(x + POINTER_GAP), top, None, None)
+    };
+
     Some(
-        col()
-            .key("drop-highlight")
-            .absolute(rect.x * size.0, rect.y * size.1)
-            .size(rect.width * size.0, rect.height * size.1)
-            .center()
-            .fill(theme::FOREGROUND.alpha(HIGHLIGHT_OPACITY))
-            .border(2.0, theme::FOREGROUND)
+        element
+            .key("dragged")
+            .frame_motion(Anim::INSTANT)
+            .center_y()
+            .gap(8.0)
+            .pl(6.0)
+            .pr(12.0)
+            .py(6.0)
+            .radius(theme::RADIUS_POPOVER)
+            .fill(theme::CARD)
+            .border(1.0, theme::BORDER)
+            .shadow(8.0, 24.0, theme::SHADOW)
+            .child(avatar(&room.name, None, AVATAR))
             .child(
-                text(label)
-                    .font(theme::TEXT_TITLE)
+                text(room.name.as_str())
+                    .font(theme::TEXT_STRONG)
                     .color(theme::FOREGROUND)
-                    .text_stroke(1.5, theme::BACKGROUND)
                     .nowrap(),
             ),
     )
