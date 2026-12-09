@@ -8,6 +8,7 @@ use std::time::Duration;
 use blm_api::{ApiError, LiveEvent, Quality, QualityOption, REFERER, Room, Streams, USER_AGENT};
 use blm_player::{EndReason, Player, PlayerEvent, PlayerOptions, Source};
 use rune::NativeSurface;
+use serde::{Deserialize, Serialize};
 
 use crate::background::{Services, Task};
 
@@ -74,7 +75,8 @@ pub(crate) struct Live {
 }
 
 /// 创建直播时需要的设置。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct LiveSettings {
     pub(crate) volume: u8,
     pub(crate) is_muted: bool,
@@ -90,6 +92,17 @@ impl Default for LiveSettings {
             quality: None,
             danmaku: DanmakuSettings::default(),
         }
+    }
+}
+
+impl LiveSettings {
+    /// 把读取到的数值限制在有效范围内。
+    pub(crate) fn normalized(mut self) -> Self {
+        self.volume = self.volume.min(100);
+        self.danmaku.rows = self.danmaku.rows.clamp(1, 10);
+        self.danmaku.font_size = self.danmaku.font_size.clamp(12.0, 36.0);
+
+        self
     }
 }
 

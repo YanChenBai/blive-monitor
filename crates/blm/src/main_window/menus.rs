@@ -73,6 +73,7 @@ fn live_items(window: &MainWindow, pane: PaneId, live: &Live) -> Vec<El> {
             },
         ),
         action("menu/take", &icons::CLOSE, "移出窗格", move |window| {
+            window.remember_settings();
             window.panes.take(pane);
         }),
     ]

@@ -511,6 +511,7 @@ dependencies = [
  "blm-layout",
  "blm-player",
  "blm-search",
+ "blm-store",
  "blm-ui",
  "rune",
  "serde",

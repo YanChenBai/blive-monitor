@@ -17,6 +17,7 @@ blm-danmaku.workspace = true
 blm-layout.workspace = true
 blm-player.workspace = true
 blm-search.workspace = true
+blm-store.workspace = true
 blm-ui.workspace = true
 rune.workspace = true
 serde.workspace = true

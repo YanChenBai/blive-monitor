@@ -17,6 +17,7 @@ blm-danmaku = { path = "crates/blm-danmaku" }
 blm-layout = { path = "crates/blm-layout" }
 blm-player = { path = "crates/blm-player" }
 blm-search = { path = "crates/blm-search" }
+blm-store = { path = "crates/blm-store" }
 blm-ui = { path = "crates/blm-ui" }
 brotli = "9"
 flate2 = "1"

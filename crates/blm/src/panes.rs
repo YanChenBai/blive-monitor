@@ -25,8 +25,13 @@ pub(crate) struct Panes<T> {
 
 impl<T> Panes<T> {
     pub(crate) fn new(preset: Preset) -> Self {
+        Self::from_layout(Layout::preset(preset))
+    }
+
+    /// 用已有的布局创建，窗格都是空的。
+    pub(crate) fn from_layout(layout: Layout) -> Self {
         Self {
-            layout: Layout::preset(preset),
+            layout,
             contents: HashMap::new(),
             solo: None,
         }
@@ -42,6 +47,10 @@ impl<T> Panes<T> {
 
     pub(crate) fn get_mut(&mut self, pane: PaneId) -> Option<&mut T> {
         self.contents.get_mut(&pane)
+    }
+
+    pub(crate) fn contents(&self) -> impl Iterator<Item = (PaneId, &T)> {
+        self.contents.iter().map(|(pane, content)| (*pane, content))
     }
 
     pub(crate) fn contents_mut(&mut self) -> impl Iterator<Item = &mut T> {

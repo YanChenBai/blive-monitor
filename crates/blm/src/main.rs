@@ -9,6 +9,7 @@ mod live;
 mod main_window;
 mod panes;
 mod pictures;
+mod saved;
 
 use tracing_subscriber::EnvFilter;
 

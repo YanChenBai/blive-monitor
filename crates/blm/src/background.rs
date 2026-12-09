@@ -4,7 +4,7 @@ use std::future::Future;
 use std::sync::mpsc;
 
 use anyhow::Context;
-use blm_api::{ApiError, Client};
+use blm_api::{ApiError, Client, Room};
 use rune::Waker;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
@@ -20,6 +20,9 @@ pub(crate) enum Message {
 
     /// 图片地址和下载结果。
     Picture(String, Result<Vec<u8>, ApiError>),
+
+    /// 添加过的直播间的最新信息。
+    Rooms(Result<Vec<Room>, ApiError>),
 }
 
 /// 各个直播共用的接口和后台任务。

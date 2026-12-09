@@ -8,6 +8,7 @@ mod menus;
 mod pane;
 mod rearrange;
 mod search;
+mod session;
 
 use std::time::Duration;
 
@@ -15,17 +16,19 @@ use blm_api::Room;
 use blm_layout::{LayoutError, PaneId, Preset};
 use blm_ui::{avatar, theme};
 use rune::{
-    App, AppSpec, Color, Cx, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker, el, row, text,
+    App, AppSpec, Color, Cx, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker, WindowHandle, el,
+    row, text,
 };
 
 use self::flyout::Flyout;
 use self::rearrange::Gesture;
 use self::search::{Purpose, Search};
-use crate::background::{Message, Services};
+use crate::background::{Message, Services, Task};
 use crate::library::Library;
-use crate::live::{Live, LiveId, LiveMessage, LiveSettings};
+use crate::live::{Live, LiveId, LiveMessage};
 use crate::panes::Panes;
 use crate::pictures::Pictures;
+use crate::saved::{self, Saved, SavedWindow, Saver};
 
 const INITIAL_SIZE: (f32, f32) = (1280.0, 720.0);
 
@@ -39,6 +42,16 @@ const NOTICE_DURATION: Duration = Duration::from_secs(4);
 
 /// 打开主窗口，直到它关闭才返回。
 pub(crate) fn run() {
+    let (saved, saver) = match saved::load() {
+        Ok((saved, saver)) => (saved, Some(saver)),
+        Err(error) => {
+            tracing::error!("读取数据失败：{error:#}");
+            (Saved::default(), None)
+        }
+    };
+    let placement = saved.session.window.map(SavedWindow::placement);
+    let mut restored = Some((saved.session.clone(), saver));
+
     let spec = AppSpec {
         setup: Some(MainWindow::set_up),
         poll: Some(MainWindow::poll),
@@ -46,9 +59,26 @@ pub(crate) fn run() {
         ..AppSpec::new("Blive Monitor", INITIAL_SIZE, MainWindow::new, view)
     };
 
-    App::new(spec)
+    let app = App::new(spec)
+        .init(move || MainWindow::from_saved(saved))
         .titlebar(Titlebar::new(TITLEBAR_HEIGHT).controls(false))
-        .run();
+        .on_placement(MainWindow::move_window)
+        .on_close(MainWindow::save_now)
+        .on_quit(MainWindow::save_now);
+    let app = match placement {
+        Some(placement) => app.window_placement(placement),
+        None => app,
+    };
+
+    // 播放器要等窗口显示后才能创建
+    let state = app.handle();
+    app.on_ready(move |handle| {
+        if let Some((session, saver)) = restored.take() {
+            let handle = handle.clone();
+            state.update(move |window, tx| window.restore(handle, session, saver, tx));
+        }
+    })
+    .run();
 }
 
 struct MainWindow {
@@ -58,8 +88,11 @@ struct MainWindow {
     panes: Panes<Live>,
 
     /// 换到更小的布局时放不下的直播，换回来时恢复。
-    parked: Vec<(u64, LiveSettings)>,
+    parked: Vec<u64>,
     library: Library,
+
+    /// 正在查询的开播状态，重新查询时取消上一次。
+    rooms_request: Option<Task>,
     next_live: u64,
     size: (f32, f32),
     overlay: Option<Overlay>,
@@ -72,6 +105,15 @@ struct MainWindow {
     hovered: Option<PaneId>,
     next_tick: f64,
     notice: Option<Notice>,
+
+    /// 窗口显示之后才有。
+    handle: Option<WindowHandle>,
+    placement: Option<SavedWindow>,
+    is_on_top: bool,
+
+    /// 恢复完成之前为空，避免把还没打开的直播存成空窗格。
+    saver: Option<Saver>,
+    next_save: f64,
 }
 
 /// 盖在窗格上面、一次只能有一个的界面。
@@ -96,6 +138,7 @@ impl MainWindow {
             panes: Panes::new(Preset::Four),
             parked: Vec::new(),
             library: Library::default(),
+            rooms_request: None,
             next_live: 0,
             size: INITIAL_SIZE,
             overlay: None,
@@ -106,6 +149,11 @@ impl MainWindow {
             hovered: None,
             next_tick: 0.0,
             notice: None,
+            handle: None,
+            placement: None,
+            is_on_top: false,
+            saver: None,
+            next_save: 0.0,
         }
     }
 
@@ -153,6 +201,8 @@ impl MainWindow {
             has_changed = true;
         }
 
+        self.save_periodically(seconds, tx);
+
         has_changed
     }
 
@@ -172,6 +222,9 @@ impl MainWindow {
                         pictures.receive(url, result);
                     }
                 }
+                Message::Rooms(Ok(rooms)) => self.receive_rooms(rooms),
+                // 只影响列表里的开播标记，播放时会再查询
+                Message::Rooms(Err(error)) => tracing::warn!("查询开播状态失败：{error}"),
             }
         }
 
@@ -191,6 +244,15 @@ impl MainWindow {
             self.library.insert(room.clone());
         }
         self.with_live(pane, |live, services| live.receive(message, services));
+    }
+
+    fn receive_rooms(&mut self, rooms: Vec<Room>) {
+        if let (Some(pictures), Some(services)) = (&mut self.pictures, &self.services) {
+            for room in &rooms {
+                pictures.request(&room.avatar_url, services);
+            }
+        }
+        self.library.update(rooms);
     }
 
     /// 主播头像，还没有下载好时显示名字的第一个字。
@@ -221,6 +283,7 @@ impl MainWindow {
         self.search = Search::new(purpose);
         self.flyout.close();
         self.overlay = Some(Overlay::Search);
+        self.refresh_rooms();
     }
 
     fn close_overlay(&mut self) {
@@ -250,7 +313,7 @@ impl MainWindow {
             Purpose::Add(preferred) => self.panes.vacancy(preferred, self.size),
         };
         match pane {
-            Ok(pane) => self.start(pane, room_id, LiveSettings::default()),
+            Ok(pane) => self.start(pane, room_id),
             Err(LayoutError::Full) => self.show_notice("窗格已满，请先移出一个", tx),
             Err(error) => {
                 tracing::error!("放入窗格失败：{error}");
@@ -259,7 +322,12 @@ impl MainWindow {
         }
     }
 
-    fn start(&mut self, pane: PaneId, room_id: u64, settings: LiveSettings) {
+    /// 在窗格里播放，使用这个直播间上次的设置。
+    fn start(&mut self, pane: PaneId, room_id: u64) {
+        self.remember_settings();
+        self.parked.retain(|parked| *parked != room_id);
+
+        let settings = self.library.settings(room_id);
         let Some(services) = &self.services else {
             return;
         };
@@ -272,8 +340,9 @@ impl MainWindow {
 
     /// 换布局。放不下的直播停止播放但会记住，有空窗格时恢复。
     fn apply_preset(&mut self, preset: Preset) {
+        self.remember_settings();
         let excess = self.panes.apply(preset);
-        let excess = excess.iter().map(|live| (live.room_id, live.settings()));
+        let excess = excess.iter().map(|live| live.room_id);
         self.parked.splice(0..0, excess);
 
         let vacancies: Vec<_> = self
@@ -286,8 +355,8 @@ impl MainWindow {
             .collect();
         let restored = self.parked.len().min(vacancies.len());
         let parked: Vec<_> = self.parked.drain(..restored).collect();
-        for (pane, (room_id, settings)) in vacancies.into_iter().zip(parked) {
-            self.start(pane, room_id, settings);
+        for (pane, room_id) in vacancies.into_iter().zip(parked) {
+            self.start(pane, room_id);
         }
     }
 

@@ -8,6 +8,7 @@ use blm_danmaku::{Track, TrackOptions};
 use blm_ui::theme;
 use rune::text::measure;
 use rune::{Color, Easing, El, LoopSpec, TextStyle, row, text};
+use serde::{Deserialize, Serialize};
 
 /// 从右侧出现到完全离开左侧的时间。
 const DURATION: Duration = Duration::from_secs(9);
@@ -21,7 +22,8 @@ const INFO_HEIGHT: f32 = 36.0;
 const FONT_WEIGHT: f32 = 700.0;
 
 /// 弹幕的显示设置，每个直播间单独保存。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct DanmakuSettings {
     pub(crate) is_visible: bool,
 

@@ -1,6 +1,6 @@
 //! 右上角的窗口按钮，鼠标靠近窗口顶部时出现。
 
-use blm_ui::{icon_button, icons, theme};
+use blm_ui::{icon_button, icons, selected, theme};
 use rune::{El, Icon, Tx, row};
 
 use super::{MainWindow, Overlay, TITLEBAR_HEIGHT};
@@ -9,7 +9,7 @@ use super::{MainWindow, Overlay, TITLEBAR_HEIGHT};
 const REVEAL_HEIGHT: f32 = 48.0;
 
 const BUTTON_WIDTH: f32 = 44.0;
-const BUTTON_COUNT: f32 = 4.0;
+const BUTTON_COUNT: f32 = 5.0;
 
 /// 窗口按钮占用的宽度，右上角窗格的名字要让开。
 pub(super) const WIDTH: f32 = BUTTON_WIDTH * BUTTON_COUNT;
@@ -23,6 +23,13 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
                 y: TITLEBAR_HEIGHT,
             });
         });
+    let pin_label = if window.is_on_top {
+        "取消置顶"
+    } else {
+        "置顶"
+    };
+    let pin = button("caption/pin", &icons::PIN, pin_label).on_press(MainWindow::toggle_on_top);
+    let pin = selected(pin, window.is_on_top);
     let minimize = button("caption/minimize", &icons::MINIMIZE, "最小化")
         .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.minimize());
     let maximize = button("caption/maximize", &icons::MAXIMIZE, maximize)
@@ -38,7 +45,7 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .pin(None, Some(0.0), Some(0.0), None)
         .opacity(if is_visible { 1.0 } else { 0.0 })
         .opacity_motion(theme::ENTER)
-        .children([layout, minimize, maximize, close]);
+        .children([layout, pin, minimize, maximize, close]);
 
     // 这一层只感知鼠标，不拦住下面窗格的操作
     row()

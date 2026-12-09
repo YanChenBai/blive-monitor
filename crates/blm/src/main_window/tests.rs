@@ -98,3 +98,16 @@ fn dragging_a_divider_across_an_empty_pane_merges_it() {
     drag(&mut runtime, (640.0, 200.0), (1270.0, 200.0));
     assert_eq!(runtime.state.panes.layout().panes().len(), 3);
 }
+
+#[test]
+fn saved_layout_and_rooms_survive_a_restart() {
+    let mut window = MainWindow::new();
+    window.panes = Panes::new(Preset::Six);
+    window.library.insert(Room {
+        is_live: false,
+        ..room(1, "甲")
+    });
+    window.toggle_on_top();
+    let saved = window.snapshot();
+    assert_eq!(MainWindow::from_saved(saved.clone()).snapshot(), saved);
+}

@@ -1,30 +1,70 @@
-//! 手动添加过的直播间，供搜索使用。
+//! 添加过的直播间和各自的设置，供搜索和下次播放使用。
 
 use blm_api::Room;
 use blm_search::{Document, Index};
 
+use crate::live::LiveSettings;
+use crate::saved::SavedRoom;
+
 /// 按添加的先后保存直播间，并建立搜索索引。
 #[derive(Default)]
 pub(crate) struct Library {
-    rooms: Vec<Room>,
+    rooms: Vec<SavedRoom>,
 
     /// 键是直播间在 `rooms` 里的位置。
     index: Index<usize>,
 }
 
 impl Library {
+    pub(crate) fn new(rooms: Vec<SavedRoom>) -> Self {
+        // 保存的开播状态已经过时，等查询后再更新
+        let rooms = rooms
+            .into_iter()
+            .map(|saved| SavedRoom {
+                room: Room {
+                    is_live: false,
+                    ..saved.room
+                },
+                settings: saved.settings.normalized(),
+            })
+            .collect();
+        let mut library = Self {
+            rooms,
+            index: Index::new(),
+        };
+        library.rebuild_index();
+
+        library
+    }
+
     /// 添加直播间，已经有的更新信息。
     pub(crate) fn insert(&mut self, room: Room) {
-        match self.rooms.iter_mut().find(|known| known.id == room.id) {
-            Some(known) if *known == room => return,
-            Some(known) => *known = room,
-            None => self.rooms.push(room),
+        match self.position(room.id) {
+            Some(_) => self.update([room]),
+            None => {
+                self.rooms.push(SavedRoom {
+                    room,
+                    settings: LiveSettings::default(),
+                });
+                self.rebuild_index();
+            }
+        }
+    }
+
+    /// 更新已有直播间的信息，忽略没有添加过的。
+    pub(crate) fn update(&mut self, rooms: impl IntoIterator<Item = Room>) {
+        for room in rooms {
+            if let Some(saved) = self
+                .position(room.id)
+                .and_then(|position| self.rooms.get_mut(position))
+            {
+                // 批量查询的接口不一定返回短号
+                let short_id = room.short_id.or(saved.room.short_id);
+                saved.room = Room { short_id, ..room };
+            }
         }
 
-        self.index.clear();
-        for (position, room) in self.rooms.iter().enumerate() {
-            self.index.insert(position, document(room));
-        }
+        self.rebuild_index();
     }
 
     /// 查找直播间，空的查询返回全部。
@@ -33,13 +73,48 @@ impl Library {
             .search(query)
             .into_iter()
             .filter_map(|position| self.rooms.get(*position))
+            .map(|saved| &saved.room)
     }
 
     /// 按房间号或短号查找。
     pub(crate) fn find(&self, id: u64) -> Option<&Room> {
+        let saved = self.rooms.get(self.position(id)?)?;
+
+        Some(&saved.room)
+    }
+
+    /// 这个直播间上次使用的设置，没有添加过时是默认值。
+    pub(crate) fn settings(&self, id: u64) -> LiveSettings {
+        self.position(id)
+            .and_then(|position| self.rooms.get(position))
+            .map_or_else(LiveSettings::default, |saved| saved.settings)
+    }
+
+    /// 记住设置，没有添加过的直播间忽略。
+    pub(crate) fn remember(&mut self, id: u64, settings: LiveSettings) {
+        if let Some(saved) = self
+            .position(id)
+            .and_then(|position| self.rooms.get_mut(position))
+        {
+            saved.settings = settings;
+        }
+    }
+
+    pub(crate) fn rooms(&self) -> &[SavedRoom] {
+        &self.rooms
+    }
+
+    fn position(&self, id: u64) -> Option<usize> {
         self.rooms
             .iter()
-            .find(|room| room.id == id || room.short_id == Some(id))
+            .position(|saved| saved.room.id == id || saved.room.short_id == Some(id))
+    }
+
+    fn rebuild_index(&mut self) {
+        self.index.clear();
+        for (position, saved) in self.rooms.iter().enumerate() {
+            self.index.insert(position, document(&saved.room));
+        }
     }
 }
 
@@ -74,6 +149,13 @@ pub(crate) mod tests {
         }
     }
 
+    fn quiet() -> LiveSettings {
+        LiveSettings {
+            volume: 10,
+            ..LiveSettings::default()
+        }
+    }
+
     #[test]
     fn inserting_a_known_room_updates_it() {
         let mut library = Library::default();
@@ -91,5 +173,30 @@ pub(crate) mod tests {
             ..room(7_734_200, "赛事")
         });
         assert_eq!(library.find(6).map(|room| room.id), Some(7_734_200));
+    }
+
+    #[test]
+    fn updating_a_room_keeps_its_settings() {
+        let mut library = Library::default();
+        library.insert(room(1, "甲"));
+        library.remember(1, quiet());
+        library.insert(room(1, "乙"));
+        assert_eq!(library.settings(1), quiet());
+    }
+
+    #[test]
+    fn update_ignores_unknown_rooms() {
+        let mut library = Library::default();
+        library.update([room(1, "甲")]);
+        assert_eq!(library.rooms(), []);
+    }
+
+    #[test]
+    fn saved_rooms_start_offline() {
+        let library = Library::new(vec![SavedRoom {
+            room: room(1, "甲"),
+            settings: quiet(),
+        }]);
+        assert_eq!(library.find(1).map(|room| room.is_live), Some(false));
     }
 }
