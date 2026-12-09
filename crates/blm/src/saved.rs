@@ -186,7 +186,8 @@ fn remove_unused_webviews(directory: &Path, accounts: &SavedAccounts) -> anyhow:
 }
 
 /// 用户数据目录里本程序的目录
-fn data_directory() -> anyhow::Result<PathBuf> {
+/// 用户数据目录, 数据库, 网页数据和日志都放在这里
+pub(crate) fn data_directory() -> anyhow::Result<PathBuf> {
     let directory = std::env::var_os("APPDATA").context("找不到用户数据目录")?;
 
     Ok(PathBuf::from(directory).join("blm"))
