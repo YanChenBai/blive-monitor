@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use blm_api::Room;
 use blm_layout::{LayoutError, PaneId, Preset};
-use blm_ui::{avatar, theme};
+use blm_ui::{Glass, Origin, avatar, glass, theme};
 use rune::{
     App, AppSpec, Color, Cx, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker, WindowHandle, el,
     row, text,
@@ -132,6 +132,9 @@ struct MainWindow {
     /// 当前打开的弹层
     overlay: Option<Overlay>,
 
+    /// 模态框从哪里弹出, 点按钮打开时是按下的位置
+    modal_origin: Origin,
+
     /// 搜索框的状态
     search: Search,
 
@@ -235,6 +238,7 @@ impl MainWindow {
             next_live: 0,
             size: INITIAL_SIZE,
             overlay: None,
+            modal_origin: Origin::CENTER,
             search: Search::default(),
             flyout: Flyout::default(),
             rail: Rail::default(),
@@ -425,12 +429,22 @@ impl MainWindow {
         self.flyout.close();
         self.rail.close();
         self.overlay = Some(Overlay::Search);
+        self.modal_origin = Origin::CENTER;
         self.refresh_rooms();
     }
 
     /// 关闭当前的弹层
     fn close_overlay(&mut self) {
         self.overlay = None;
+    }
+
+    /// 打开模态框, 让它从按下的位置弹出
+    fn open_at_press(&mut self, tx: &mut Tx, open: impl FnOnce(&mut Self)) {
+        open(self);
+
+        if let Some(point) = tx.press_point() {
+            self.modal_origin = Origin::at([point.window_x, point.window_y], self.size);
+        }
     }
 
     /// 显示提示, 一段时间后自动隐藏
@@ -519,6 +533,8 @@ impl MainWindow {
 
 /// 生成整个窗口, 后面的盖在前面的上面
 fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
+    cx.help_look(theme::help_look());
+
     let (width, height) = cx.window_size();
     let left = window.page_left();
     let size = (width - left, height);
@@ -578,17 +594,12 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
 
 /// 窗口底部的提示
 fn notice_view(notice: &Notice) -> El {
-    let label = row()
-        .px(16.0)
-        .py(10.0)
-        .radius(theme::RADIUS_POPOVER)
-        .fill(theme::BACKGROUND)
-        .border(1.0, theme::BORDER)
-        .child(
-            text(notice.text.as_str())
-                .font(theme::TEXT)
-                .color(theme::FOREGROUND),
-        );
+    let label = row().px(18.0).py(10.0).radius(theme::RADIUS_POPOVER).child(
+        text(notice.text.as_str())
+            .font(theme::TEXT)
+            .color(theme::FOREGROUND),
+    );
+    let label = glass(label, Glass::Regular);
 
     row()
         .key("notice")

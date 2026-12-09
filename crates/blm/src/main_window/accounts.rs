@@ -1,8 +1,11 @@
 use std::path::PathBuf;
 
 use blm_api::{Account, ApiError, Client, Credential};
-use blm_ui::{ButtonKind, button, disabled, icon_button, icons, modal, theme};
-use rune::{Cursor, El, Tx, col, icon, row, text};
+use blm_ui::{
+    ButtonKind, Origin, badge, block_button, button, disabled, icon_button, icons, list_item,
+    modal_from, selected, theme,
+};
+use rune::{Color, El, Tx, col, el, row, spacer, text};
 
 use super::{MainWindow, Overlay};
 use crate::accounts::{AccountId, SavedAccount};
@@ -11,7 +14,10 @@ use crate::login;
 use crate::saved;
 
 /// 账号弹窗内容的宽度
-const WIDTH: f32 = 300.0;
+const WIDTH: f32 = 340.0;
+
+/// 头像外面那一圈和头像的距离
+const RING_GAP: f32 = 2.0;
 
 /// 账号弹窗里头像的大小
 const AVATAR: f32 = 32.0;
@@ -43,6 +49,7 @@ impl MainWindow {
         self.flyout.close();
         self.rail.close();
         self.overlay = Some(Overlay::Accounts);
+        self.modal_origin = Origin::CENTER;
     }
 
     /// 打开登录窗口, 已经在登录时什么也不做
@@ -241,8 +248,10 @@ pub(super) fn view(window: &MainWindow) -> El {
         text("登录后能看更高的清晰度, 也能发弹幕")
             .font(theme::TEXT_SMALL)
             .color(theme::MUTED)
+            .px(10.0)
     });
     let rows = accounts.iter().map(|account| account_row(window, account));
+    let list = col().w_full().gap(2.0).children(rows);
 
     let is_logging_in = window.login.is_some();
     let label = if is_logging_in {
@@ -251,80 +260,78 @@ pub(super) fn view(window: &MainWindow) -> El {
         "登录新账号"
     };
     let log_in =
-        button("accounts/log-in", label, ButtonKind::Primary).on_press_tx(MainWindow::log_in);
+        block_button("accounts/log-in", label, ButtonKind::Primary).on_press_tx(MainWindow::log_in);
 
     let content = col()
         .w(WIDTH)
-        .gap(4.0)
+        .gap(8.0)
         .children(hint)
-        .children(rows)
-        .child(disabled(log_in, is_logging_in).mt(8.0));
+        .child(list)
+        .child(disabled(log_in, is_logging_in));
 
-    modal("accounts", "账号", content, MainWindow::close_overlay)
+    modal_from(
+        "accounts",
+        "账号",
+        content,
+        window.modal_origin,
+        MainWindow::close_overlay,
+    )
 }
 
-/// 一个账号: 点击设为默认或重新登录, 右边是退出按钮
+/// 一个账号: 点击设为默认或重新登录, 行尾是退出按钮
+///
+/// 默认账号的头像有一圈强调色, 名字后面的标签说明状态
 fn account_row(window: &MainWindow, account: &SavedAccount) -> El {
     let id = account.id;
     let name = account.name.as_str();
     let is_default = window.accounts.is_default(id);
     let needs_login = window.accounts.needs_login(id);
 
-    let (status, color, action) = if needs_login {
-        (Some("需要重新登录"), theme::DANGER, "重新登录")
+    let (status, action) = if needs_login {
+        (Some(badge("需要重新登录", theme::DANGER)), "重新登录")
     } else if is_default {
-        (Some("默认"), theme::MUTED, "默认账号")
+        (Some(badge("默认", theme::ACCENT)), "默认账号")
     } else {
-        (None, theme::MUTED, "设为默认")
+        (None, "设为默认")
     };
-    let status = status.map(|status| text(status).font(theme::TEXT_SMALL).color(color));
-    let names = col()
-        .min_w(0.0)
-        .shrink()
-        .child(
-            text(name)
-                .font(theme::TEXT)
-                .color(theme::FOREGROUND)
-                .truncate(),
-        )
-        .children(status);
-    let check = is_default.then(|| icon(&icons::CHECK, theme::ICON).color(theme::FOREGROUND));
-
-    let choose = row()
-        .key(format!("accounts/{}", id.0))
-        .role("button")
-        .label(format!("{action}：{name}"))
-        .focusable(true)
-        .press_on_return()
-        .cursor(Cursor::Pointer)
-        .grow(1.0)
-        .min_w(0.0)
-        .items_center()
-        .gap(10.0)
-        .px(8.0)
-        .py(6.0)
-        .radius(theme::RADIUS)
-        .hover_fill(theme::HIGHLIGHT)
-        .hover_motion(theme::HOVER, theme::HOVER)
-        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| window.choose_account(id, tx))
-        .child(window.picture(name, &account.avatar_url, AVATAR))
-        .child(names)
-        .children(check);
+    let ring = if is_default {
+        theme::ACCENT
+    } else {
+        Color::TRANSPARENT
+    };
+    let picture = el()
+        .padding(RING_GAP)
+        .radius(AVATAR / 2.0 + RING_GAP)
+        .border(1.5, ring)
+        .child(window.picture(name, &account.avatar_url, AVATAR));
     let log_out = icon_button(
         format!("accounts/{}/log-out", id.0),
         &icons::LOG_OUT,
         &format!("退出：{name}"),
     )
-    .on_press(move |window: &mut MainWindow| {
-        window.overlay = Some(Overlay::ConfirmLogOut(id));
+    .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+        window.open_at_press(tx, |window| {
+            window.overlay = Some(Overlay::ConfirmLogOut(id));
+        });
     });
 
-    row()
-        .key(format!("accounts/{}/row", id.0))
-        .items_center()
-        .gap(4.0)
-        .child(choose)
-        .child(log_out)
+    let item = list_item(format!("accounts/{}", id.0), &format!("{action}：{name}"))
+        .pr(4.0)
+        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| window.choose_account(id, tx))
+        .child(picture)
+        .child(
+            text(name)
+                .font(theme::TEXT_STRONG)
+                .color(theme::FOREGROUND)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
+        .children(status)
+        .child(spacer())
+        .child(log_out);
+
+    selected(item, is_default)
 }
 
 /// 退出账号前的确认
@@ -340,7 +347,8 @@ pub(super) fn confirm_view(window: &MainWindow, id: AccountId) -> Option<El> {
         account.name
     ))
     .font(theme::TEXT)
-    .color(theme::MUTED);
+    .color(theme::MUTED)
+    .px(10.0);
     let cancel =
         button("log-out/cancel", "取消", ButtonKind::Secondary).on_press(MainWindow::open_accounts);
     let confirm = button("log-out/confirm", "退出", ButtonKind::Danger)
@@ -348,10 +356,11 @@ pub(super) fn confirm_view(window: &MainWindow, id: AccountId) -> Option<El> {
     let buttons = row().justify_end().gap(8.0).child(cancel).child(confirm);
     let content = col().gap(16.0).child(message).child(buttons);
 
-    Some(modal(
+    Some(modal_from(
         "log-out",
         "退出账号",
         content,
+        window.modal_origin,
         MainWindow::close_overlay,
     ))
 }

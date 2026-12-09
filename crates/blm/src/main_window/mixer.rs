@@ -1,5 +1,5 @@
 use blm_layout::PaneId;
-use blm_ui::{Slider, icon_button, icons, modal, theme};
+use blm_ui::{Origin, Slider, icon_button, icons, modal_from, theme};
 use rune::{El, col, el, icon, row, text};
 
 use super::flyout::rounded;
@@ -24,6 +24,7 @@ impl MainWindow {
         self.flyout.close();
         self.rail.close();
         self.overlay = Some(Overlay::Mixer);
+        self.modal_origin = Origin::CENTER;
     }
 
     /// 修改总音量, 并用到所有直播
@@ -50,7 +51,7 @@ pub(super) fn view(window: &MainWindow) -> El {
         .scroll_x()
         .scroll_x_wheel(true)
         .child(row().children(lives));
-    let separator = (!window.panes.is_empty()).then(|| el().w(1.0).fill(theme::BORDER));
+    let separator = (!window.panes.is_empty()).then(|| el().w(1.0).fill(theme::HOVER_FILL));
 
     let content = row()
         .min_w(0.0)
@@ -60,7 +61,13 @@ pub(super) fn view(window: &MainWindow) -> El {
         .children(separator)
         .child(lives);
 
-    modal("mixer", "调音台", content, MainWindow::close_overlay)
+    modal_from(
+        "mixer",
+        "调音台",
+        content,
+        window.modal_origin,
+        MainWindow::close_overlay,
+    )
 }
 
 /// 总音量

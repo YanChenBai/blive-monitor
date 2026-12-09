@@ -1,16 +1,16 @@
 use std::time::Duration;
 
-use blm_ui::{icon_button, icons, pressable, theme};
-use rune::{Anim, Cursor, El, Icon, PointerEvent, Transition, Tx, col, icon, row, spacer};
+use blm_ui::{Glass, capsule_column, glass, icon_button, icons, pressable, theme};
+use rune::{Anim, Cursor, El, PointerEvent, Transition, Tx, col, icon, row};
 
 use super::search::Purpose;
 use super::{MainWindow, controls, rearrange};
 
-/// 功能栏的宽度
-pub(super) const WIDTH: f32 = 56.0;
+/// 胶囊和窗口边缘的距离
+const MARGIN: f32 = 9.0;
 
-/// 功能栏里按钮的边长
-const BUTTON: f32 = 40.0;
+/// 功能栏占的宽度
+pub(super) const WIDTH: f32 = theme::CAPSULE + MARGIN * 2.0;
 
 /// 功能栏里账号头像的大小
 const AVATAR: f32 = 26.0;
@@ -24,13 +24,8 @@ const ARROW: (f32, f32) = (24.0, 72.0);
 /// 箭头图标的边长
 const ARROW_ICON: f32 = 18.0;
 
-/// 箭头背景的不透明度, 透出后面的画面
-///
-/// 用深灰而不是黑色, 画面两侧是黑边时也看得见
-const ARROW_OPACITY: f32 = 0.7;
-
-/// 悬停时箭头背景的不透明度
-const ARROW_HOVER_OPACITY: f32 = 0.95;
+/// 悬停时箭头变亮的倍数
+const ARROW_HOVER_BRIGHTNESS: f32 = 1.4;
 
 /// 鼠标离左边缘这么近时弹出箭头
 const REACH: f32 = 48.0;
@@ -166,28 +161,32 @@ impl MainWindow {
 }
 
 /// 生成功能栏, 收起时返回 `None`
+///
+/// 竖着的玻璃胶囊, 在左边缘的中间
 pub(super) fn view(window: &MainWindow) -> Option<El> {
     if !window.is_rail_pinned() && !window.rail.is_open {
         return None;
     }
 
-    let search = button("rail/search", &icons::SEARCH, "搜索 (Ctrl+K)")
-        .on_press(|window: &mut MainWindow| window.open_search(Purpose::Add(None)));
-    let mixer = button("rail/mixer", &icons::MIXER, "调音台").on_press(MainWindow::open_mixer);
-    let account = account_button(window).on_press(MainWindow::open_accounts);
+    let search = icon_button("rail/search", &icons::SEARCH, "搜索 (Ctrl+K)").on_press_tx(
+        |window: &mut MainWindow, tx: &mut Tx| {
+            window.open_at_press(tx, |window| window.open_search(Purpose::Add(None)));
+        },
+    );
+    let mixer = icon_button("rail/mixer", &icons::MIXER, "调音台").on_press_tx(
+        |window: &mut MainWindow, tx: &mut Tx| window.open_at_press(tx, MainWindow::open_mixer),
+    );
+    let account = account_button(window).on_press_tx(|window: &mut MainWindow, tx: &mut Tx| {
+        window.open_at_press(tx, MainWindow::open_accounts);
+    });
 
     Some(
         col()
             .key("rail")
-            .role("toolbar")
             .label("功能栏")
             .pin(Some(0.0), Some(0.0), None, Some(0.0))
             .w(WIDTH)
-            .items_center()
-            .py(8.0)
-            .gap(4.0)
-            .fill(theme::BACKGROUND)
-            .border_sides([0.0, 1.0, 0.0, 0.0], theme::BORDER)
+            .center()
             .transition(Transition::offset(-WIDTH, 0.0))
             .transition_motion(theme::ENTER, theme::EXIT)
             .window_drag()
@@ -197,24 +196,19 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
                     window.rail.closes_at = None;
                 }
             })
-            .children([search, spacer(), mixer, account]),
+            .child(capsule_column("rail/buttons", [search, mixer, account])),
     )
-}
-
-/// 功能栏里的图标按钮
-fn button(key: &str, glyph: &'static Icon, label: &str) -> El {
-    icon_button(key, glyph, label).size(BUTTON, BUTTON)
 }
 
 /// 默认账号的头像, 没有登录时是人形图标
 fn account_button(window: &MainWindow) -> El {
     let Some(account) = window.accounts.default_account() else {
-        return button("rail/account", &icons::USER, "登录");
+        return icon_button("rail/account", &icons::USER, "登录");
     };
 
     pressable(row(), "rail/account", "账号")
-        .size(BUTTON, BUTTON)
-        .hover_fill(theme::VIDEO_HIGHLIGHT)
+        .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+        .radius(theme::ICON_BUTTON / 2.0)
         .help(account.name.as_str())
         .child(window.picture(&account.name, &account.avatar_url, AVATAR))
 }
@@ -224,9 +218,8 @@ pub(super) fn arrow_view(window: &MainWindow) -> Option<El> {
     let y = window.rail.arrow?;
     let (width, height) = ARROW;
 
-    Some(
-        row()
-            .key("rail-arrow")
+    let arrow = row()
+        .key("rail-arrow")
             .role("button")
             .label("展开功能栏")
             .focusable(true)
@@ -237,13 +230,13 @@ pub(super) fn arrow_view(window: &MainWindow) -> Option<El> {
             .frame_motion(Anim::INSTANT)
             .center()
             .corners([0.0, width, width, 0.0])
-            .fill(theme::HIGHLIGHT.alpha(ARROW_OPACITY))
-            .hover_fill(theme::HIGHLIGHT.alpha(ARROW_HOVER_OPACITY))
+            .hover_brightness(ARROW_HOVER_BRIGHTNESS)
             .hover_motion(theme::HOVER, theme::HOVER)
             .cursor(Cursor::Pointer)
             .transition(Transition::offset(-width, 0.0))
             .transition_motion(theme::HOVER, theme::HOVER)
             .on_press(|window: &mut MainWindow| window.rail.open())
-            .child(icon(&icons::CHEVRON_RIGHT, ARROW_ICON).color(theme::FOREGROUND)),
-    )
+            .child(icon(&icons::CHEVRON_RIGHT, ARROW_ICON).color(theme::FOREGROUND));
+
+    Some(glass(arrow, Glass::Thin))
 }

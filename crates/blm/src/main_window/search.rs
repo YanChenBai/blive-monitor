@@ -1,8 +1,8 @@
 use blm_api::Room;
 use blm_layout::PaneId;
 use blm_search::{Target, parse_target};
-use blm_ui::{avatar, modal_surface, selected, text_field, theme};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text};
+use blm_ui::{avatar, list_item, live_indicator, modal_surface_from, selected, text_field, theme};
+use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 
 use super::MainWindow;
 
@@ -14,6 +14,12 @@ const LIST_MAX_HEIGHT: f32 = 400.0;
 
 /// 结果里头像的大小
 const AVATAR: f32 = 32.0;
+
+/// 输入框的高度
+const INPUT_HEIGHT: f32 = 44.0;
+
+/// 内容和模态框边缘的距离, 让列表项的圆角和模态框的同心
+const PADDING: f32 = theme::RADIUS_MODAL - theme::RADIUS;
 
 /// 选中的直播间放到哪里
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,9 +150,10 @@ pub(super) fn view(window: &MainWindow) -> El {
         "主播、标题、房间号或链接",
         &window.search.edit,
     )
-    .h(48.0)
+    .w_full()
+    .h(INPUT_HEIGHT)
+    .radius(INPUT_HEIGHT / 2.0)
     .px(16.0)
-    .border(0.0, theme::BORDER)
     .autofocus()
     .on_edit(|window: &mut MainWindow| &mut window.search.edit)
     .on_key(handle_key)
@@ -170,19 +177,25 @@ pub(super) fn view(window: &MainWindow) -> El {
             .w_full()
             .max_h(LIST_MAX_HEIGHT)
             .scroll(ScrollSpec::default())
-            .padding(8.0)
+            .gap(2.0)
             .children(rows)
     };
 
     let content = col()
         .w(WIDTH)
+        .padding(PADDING)
+        .gap(8.0)
         .child(input)
-        .child(el().w_full().h(1.0).fill(theme::BORDER))
         .child(list)
-        .child(el().w_full().h(1.0).fill(theme::BORDER))
         .child(hint_view(window.search.purpose));
 
-    modal_surface("search", "搜索", content, MainWindow::close_overlay)
+    modal_surface_from(
+        "search",
+        "搜索",
+        content,
+        window.modal_origin,
+        MainWindow::close_overlay,
+    )
 }
 
 /// 没有结果时的提示
@@ -215,12 +228,7 @@ fn entry_view(window: &MainWindow, index: usize, entry: &Entry<'_>, is_selected:
         Entry::Known(room) => window.avatar(room, AVATAR),
         Entry::New(_) => avatar(&name, None, AVATAR),
     };
-    let status = is_live.then(|| {
-        text("直播中")
-            .font(theme::TEXT_SMALL)
-            .color(theme::LIVE)
-            .nowrap()
-    });
+    let status = is_live.then(|| live_indicator(theme::LIVE).help("直播中"));
     let labels = col()
         .min_w(0.0)
         .shrink()
@@ -237,18 +245,8 @@ fn entry_view(window: &MainWindow, index: usize, entry: &Entry<'_>, is_selected:
                 .truncate(),
         );
 
-    let element = row()
-        .key(entry_key(entry))
+    let element = list_item(entry_key(entry), name.as_str())
         .role("option")
-        .label(name.as_str())
-        .w_full()
-        .center_y()
-        .gap(10.0)
-        .px(8.0)
-        .py(6.0)
-        .radius(theme::RADIUS)
-        .cursor(Cursor::Pointer)
-        .hover_fill(theme::CARD)
         .on_press_tx(move |window: &mut MainWindow, tx| submit(window, index, tx))
         .child(avatar)
         .child(labels)
@@ -269,8 +267,8 @@ fn hint_view(purpose: Purpose) -> El {
 
     row()
         .w_full()
-        .px(16.0)
-        .py(10.0)
+        .px(10.0)
+        .pt(4.0)
         .gap(14.0)
         .child(hint(destination))
         .child(spacer())

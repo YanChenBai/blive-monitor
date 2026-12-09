@@ -1,5 +1,5 @@
 use blm_layout::{Layout, MAX_PANES, PaneId, Rect, Side};
-use blm_ui::theme;
+use blm_ui::{Glass, glass, theme};
 use rune::{Anim, Drag, El, Phase, Transition, Tx, col, row, text};
 
 use super::MainWindow;
@@ -21,9 +21,6 @@ const HIGHLIGHT_INSET: f32 = 8.0;
 
 /// 预览边框的不透明度
 const BORDER_OPACITY: f32 = 0.6;
-
-/// 预览文字背景的不透明度
-const LABEL_OPACITY: f32 = 0.85;
 
 /// 鼠标和跟着它的头像之间的距离
 const POINTER_GAP: f32 = 12.0;
@@ -175,17 +172,13 @@ pub(super) fn view(window: &MainWindow, size: (f32, f32)) -> Option<El> {
 
 /// 压暗的目标区域和中间的说明
 fn highlight_view(rect: Rect, label: &str, size: (f32, f32)) -> El {
-    let label = row()
-        .px(12.0)
-        .py(6.0)
-        .radius(theme::RADIUS_POPOVER)
-        .fill(theme::BACKGROUND.alpha(LABEL_OPACITY))
-        .child(
-            text(label)
-                .font(theme::TEXT)
-                .color(theme::FOREGROUND)
-                .nowrap(),
-        );
+    let label = row().px(14.0).py(7.0).radius(theme::RADIUS_POPOVER).child(
+        text(label)
+            .font(theme::TEXT)
+            .color(theme::FOREGROUND)
+            .nowrap(),
+    );
+    let label = glass(label, Glass::Regular);
 
     // 内缩一点, 看起来是放进窗格里, 而不是盖住它
     col()
@@ -223,27 +216,24 @@ pub(super) fn dragged_view(window: &MainWindow, size: (f32, f32)) -> Option<El> 
         row().pin(Some(x + POINTER_GAP), top, None, None)
     };
 
-    Some(
-        element
-            .key("dragged")
-            .frame_motion(Anim::INSTANT)
-            .center_y()
-            .gap(8.0)
-            .pl(6.0)
-            .pr(12.0)
-            .py(6.0)
-            .radius(theme::RADIUS_POPOVER)
-            .fill(theme::CARD)
-            .border(1.0, theme::BORDER)
-            .shadow(8.0, 24.0, theme::SHADOW)
-            .child(window.avatar(room, AVATAR))
-            .child(
-                text(room.name.as_str())
-                    .font(theme::TEXT_STRONG)
-                    .color(theme::FOREGROUND)
-                    .nowrap(),
-            ),
-    )
+    let element = element
+        .key("dragged")
+        .frame_motion(Anim::INSTANT)
+        .center_y()
+        .gap(8.0)
+        .pl(6.0)
+        .pr(12.0)
+        .py(6.0)
+        .radius(theme::RADIUS_POPOVER)
+        .child(window.avatar(room, AVATAR))
+        .child(
+            text(room.name.as_str())
+                .font(theme::TEXT_STRONG)
+                .color(theme::FOREGROUND)
+                .nowrap(),
+        );
+
+    Some(glass(element, Glass::Regular))
 }
 
 /// 矩形靠某一侧的一半

@@ -1,8 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blm_layout::PaneId;
-use blm_ui::{icon_button, icons, theme};
-use rune::{Color, Cursor, El, row, spacer, text};
+use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
+use rune::{El, row, spacer};
 
 use super::flyout::{self, Kind};
 use super::{MainWindow, pane};
@@ -11,17 +11,11 @@ use crate::live::{Live, Playback};
 /// 窗格比这窄时不显示开播时长
 const TIME_MIN_WIDTH: f32 = 380.0;
 
-/// 控制条上方的空白, 让渐变更柔和
-const PADDING_TOP: f32 = 24.0;
+/// 胶囊和窗格边缘的距离
+const MARGIN: f32 = 10.0;
 
-/// 控制条下方的空白
-const PADDING_BOTTOM: f32 = 8.0;
-
-/// 控制条的高度, 包括上下的空白
-pub(super) const HEIGHT: f32 = PADDING_TOP + theme::ICON_BUTTON + PADDING_BOTTOM;
-
-/// 控制条后面渐变的不透明度
-const SHADE: f32 = 0.8;
+/// 控制条的高度, 包括下方的空白
+pub(super) const HEIGHT: f32 = theme::CAPSULE + MARGIN * 2.0;
 
 /// 滚轮每次改变的音量
 const VOLUME_STEP: f32 = 5.0;
@@ -33,33 +27,26 @@ pub(super) fn view(pane: PaneId, live: &Live, width: f32, covered: f32) -> El {
     let time = live
         .started_at
         .filter(|_| width - covered >= TIME_MIN_WIDTH)
-        .map(|started_at| {
-            text(format_elapsed(elapsed_since(started_at)))
-                .font(theme::TEXT_SMALL)
-                .color(theme::FOREGROUND)
-                .nowrap()
-                .px(4.0)
-        });
+        .map(|started_at| capsule_text(format_elapsed(elapsed_since(started_at))));
+    let playback = [pause_button(pane, live), refresh_button(pane)]
+        .into_iter()
+        .chain(time);
+    let settings = [volume_button(pane, live), danmaku_button(pane, live)]
+        .into_iter()
+        .chain(quality_button(pane, live));
 
     row()
         .key("controls")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .center_y()
-        .gap(4.0)
-        .pl(8.0 + covered)
-        .pr(8.0)
-        .pt(PADDING_TOP)
-        .pb(PADDING_BOTTOM)
-        .gradient(Color::TRANSPARENT, Color::BLACK.alpha(SHADE))
+        .h(HEIGHT)
+        .items_end()
+        .padding(MARGIN)
+        .pl(MARGIN + covered)
         .group_opacity(0.0, 1.0)
         .hover_motion(theme::ENTER, theme::EXIT)
-        .child(pause_button(pane, live))
-        .child(refresh_button(pane))
-        .children(time)
+        .child(capsule(key(pane, "playback"), playback))
         .child(spacer())
-        .child(volume_button(pane, live))
-        .child(danmaku_button(pane, live))
-        .children(quality_button(pane, live))
+        .child(capsule(key(pane, "settings"), settings))
 }
 
 /// 暂停或继续
@@ -132,22 +119,8 @@ fn quality_button(pane: PaneId, live: &Live) -> Option<El> {
         return None;
     }
 
-    let button = row()
-        .role("button")
-        .label("清晰度")
-        .focusable(true)
-        .center()
-        .h(theme::ICON_BUTTON)
-        .px(8.0)
-        .radius(theme::RADIUS)
-        .cursor(Cursor::Pointer)
-        .hover_fill(theme::VIDEO_HIGHLIGHT)
-        .child(
-            text(live.quality_name())
-                .font(theme::TEXT_SMALL)
-                .color(theme::FOREGROUND)
-                .nowrap(),
-        );
+    let name = live.quality_name();
+    let button = capsule_button("", name).label(format!("清晰度：{name}"));
 
     Some(flyout::anchor(button, pane, Kind::Quality))
 }

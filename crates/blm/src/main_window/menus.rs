@@ -1,8 +1,9 @@
 use blm_layout::{Layout, MAX_PANES, PaneId, Preset, Side};
 use blm_ui::{
-    disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, popover, theme,
+    disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, popover, pressable,
+    theme,
 };
-use rune::{Align, Cursor, El, el, row};
+use rune::{Align, Color, El, el, row};
 
 use super::search::Purpose;
 use super::{MainWindow, Overlay};
@@ -31,6 +32,9 @@ const THUMBNAIL: (f32, f32) = (64.0, 36.0);
 
 /// 缩略图四周的空白
 const THUMBNAIL_PADDING: f32 = 6.0;
+
+/// 缩略图里窗格的圆角
+const CELL_RADIUS: f32 = 3.0;
 
 /// 窗格的右键菜单, 内容随窗格是否为空而不同
 pub(super) fn pane_menu(window: &MainWindow, pane: PaneId, x: f32, y: f32) -> Vec<El> {
@@ -176,25 +180,21 @@ fn thumbnail(preset: Preset, label: &str) -> El {
                 THUMBNAIL_PADDING + rect.y * height,
             )
             .size(rect.width * width - 2.0, rect.height * height - 2.0)
-            .radius(1.0)
+            .radius(CELL_RADIUS)
             .fill(theme::FAINT),
         )
     });
 
-    el().key(format!("layouts/{label}"))
-        .role("button")
-        .label(label)
+    pressable(el(), format!("layouts/{label}"), label)
         .help(label)
-        .focusable(true)
-        .press_on_return()
         .size(
             THUMBNAIL.0 + THUMBNAIL_PADDING * 2.0,
             THUMBNAIL.1 + THUMBNAIL_PADDING * 2.0,
         )
         .radius(theme::RADIUS)
-        .cursor(Cursor::Pointer)
-        .hover_fill(theme::HIGHLIGHT)
-        .hover_motion(theme::HOVER, theme::HOVER)
+        .border(1.0, Color::TRANSPARENT)
+        .hover_border(theme::HOVER_RIM)
+        .hover_fill(theme::HOVER_FILL)
         .on_press(move |window: &mut MainWindow| window.apply_preset(preset))
         .children(cells)
 }

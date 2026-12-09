@@ -2,8 +2,11 @@ use std::time::Duration;
 
 use blm_api::Quality;
 use blm_layout::PaneId;
-use blm_ui::{Slider, disabled, menu_panel, pressable, selected, surface, theme};
-use rune::{Align, Cursor, El, Side, Tx, col, el, row, text};
+use blm_ui::{
+    ButtonKind, Slider, block_button, disabled, list_item, menu_panel, selected, setting_slider,
+    surface, theme,
+};
+use rune::{Align, El, Side, Tx, col, text};
 
 use super::{MainWindow, pane};
 use crate::live::{DANMAKU_FONT_SIZE, DANMAKU_ROWS, DanmakuSettings, Live};
@@ -17,20 +20,8 @@ const SLIDER_LENGTH: f32 = 96.0;
 /// 弹幕设置里横向滑条的长度
 const DANMAKU_SLIDER_LENGTH: f32 = 150.0;
 
-/// 弹幕设置里名字占的宽度, 让各行的滑条对齐
-const DANMAKU_LABEL_WIDTH: f32 = 32.0;
-
-/// 弹幕设置里数字占的宽度
-const DANMAKU_VALUE_WIDTH: f32 = 24.0;
-
-/// 弹幕设置每一行的高度
-const DANMAKU_ROW_HEIGHT: f32 = 36.0;
-
-/// 弹幕设置左右的留白
-const DANMAKU_PADDING: f32 = 14.0;
-
-/// 用于全部窗格按钮的高度
-const APPLY_HEIGHT: f32 = 32.0;
+/// 弹幕设置左右的留白, 和列表项的文字对齐
+const DANMAKU_PADDING: f32 = 10.0;
 
 /// 鼠标从按钮移到面板上要经过一条缝, 等这么久再关闭
 const LEAVE_DELAY: Duration = Duration::from_millis(120);
@@ -153,53 +144,19 @@ fn danmaku(window: &MainWindow, pane: PaneId, settings: DanmakuSettings) -> El {
             change_danmaku(window, pane, |settings| settings.font_size = value);
         });
 
-    let apply = pressable(row(), "flyout/apply-to-all", "用于全部窗格")
-        .w_full()
-        .h(APPLY_HEIGHT)
+    let apply = block_button("flyout/apply-to-all", "用于全部窗格", ButtonKind::Secondary)
         .mt(4.0)
-        .hover_fill(theme::HIGHLIGHT)
         .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
             apply_danmaku_to_all(window, pane, tx);
-        })
-        .child(
-            text("用于全部窗格")
-                .font(theme::TEXT)
-                .color(theme::FOREGROUND),
-        );
+        });
     let has_others = window.panes.contents().nth(1).is_some();
-
-    let settings = col()
-        .px(DANMAKU_PADDING)
-        .py(6.0)
-        .child(setting("行数", f32::from(settings.rows), rows))
-        .child(setting("字号", settings.font_size, font_size));
+    let rows = setting_slider("行数", settings.rows.to_string(), rows);
+    let font_size = setting_slider("字号", format!("{:.0}", settings.font_size), font_size);
 
     col()
-        .child(settings)
-        .child(el().h(1.0).w_full().fill(theme::BORDER))
+        .child(rows.px(DANMAKU_PADDING))
+        .child(font_size.px(DANMAKU_PADDING))
         .child(disabled(apply, !has_others))
-}
-
-/// 一行设置: 名字, 横向滑条, 数字
-fn setting(label: &str, value: f32, slider: El) -> El {
-    row()
-        .h(DANMAKU_ROW_HEIGHT)
-        .items_center()
-        .gap(12.0)
-        .child(
-            text(label)
-                .font(theme::TEXT)
-                .color(theme::FOREGROUND)
-                .w(DANMAKU_LABEL_WIDTH),
-        )
-        .child(slider)
-        .child(
-            // 和音量面板的数字一样
-            text(format!("{value:.0}"))
-                .font(theme::TEXT_SMALL)
-                .color(theme::FOREGROUND)
-                .w(DANMAKU_VALUE_WIDTH),
-        )
 }
 
 /// 修改一个窗格的弹幕设置
@@ -244,25 +201,14 @@ fn quality(pane: PaneId, live: &Live) -> El {
         quality_item(pane, Some(option.quality), &option.name, is_chosen)
     });
 
-    menu_panel("清晰度", std::iter::once(automatic).chain(options)).min_w(96.0)
+    menu_panel("清晰度", std::iter::once(automatic).chain(options)).min_w(112.0)
 }
 
 /// 一种清晰度, `None` 表示自动
 fn quality_item(pane: PaneId, quality: Option<Quality>, name: &str, is_chosen: bool) -> El {
-    let item = row()
-        .key(format!("flyout/quality/{quality:?}"))
+    let item = list_item(format!("flyout/quality/{quality:?}"), name)
         .role("menuitem")
-        .label(name)
-        .focusable(true)
-        .press_on_return()
-        .center()
-        .w_full()
-        .h(30.0)
-        .px(10.0)
-        .radius(theme::RADIUS)
-        .cursor(Cursor::Pointer)
-        .hover_fill(theme::HIGHLIGHT)
-        .hover_motion(theme::HOVER, theme::HOVER)
+        .justify_center()
         .on_press(move |window: &mut MainWindow| {
             window.with_live(pane, |live, services| {
                 live.choose_quality(quality, services);

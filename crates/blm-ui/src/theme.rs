@@ -109,6 +109,15 @@ pub const ICON_BUTTON: f32 = 32.0;
 /// 图标的默认边长
 pub const ICON: f32 = 18.0;
 
+/// 胶囊里元素和边缘的距离
+pub const CAPSULE_PADDING: f32 = 3.0;
+
+/// 胶囊里相邻元素的距离
+pub const CAPSULE_GAP: f32 = 2.0;
+
+/// 胶囊的粗细, 正好放下一排圆形图标按钮
+pub const CAPSULE: f32 = ICON_BUTTON + CAPSULE_PADDING * 2.0;
+
 /// 悬停和按下的反馈
 pub const HOVER: Curve = Curve::tween(0.08, Easing::EASE_OUT);
 
