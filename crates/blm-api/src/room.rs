@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::client::{Client, LIVE_API};
 use crate::error::ApiError;
@@ -15,7 +15,7 @@ const STATUS_BATCH: usize = 50;
 const FOLLOWED_PAGE_SIZE: &str = "29";
 
 /// 一个直播间和它的主播。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Room {
     /// 真实房间号，其他接口都用它。
     pub id: u64,
