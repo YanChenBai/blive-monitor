@@ -2,6 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blm_layout::PaneId;
 use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
+use rune::text::measure;
 use rune::{El, Tx, row, spacer};
 
 use super::flyout::{self, Kind};
@@ -10,6 +11,12 @@ use crate::live::{Live, Playback};
 
 /// 窗格比这窄时不显示开播时长
 const TIME_MIN_WIDTH: f32 = 480.0;
+
+/// 时长两边的空白, 和胶囊里的文字一致
+const TIME_PADDING: f32 = 8.0;
+
+/// 比全是 0 的宽度多留的空间, 有的数字比 0 宽一点
+const TIME_SLACK: f32 = 4.0;
 
 /// 胶囊和窗格边缘的距离
 const MARGIN: f32 = 10.0;
@@ -73,7 +80,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
     let time = live
         .started_at
         .filter(|_| width >= TIME_MIN_WIDTH)
-        .map(|started_at| capsule_text(format_elapsed(elapsed_since(started_at))));
+        .map(|started_at| time_view(&format_elapsed(elapsed_since(started_at))));
     let playback = [pause_button(pane, live), refresh_button(pane)]
         .into_iter()
         .chain(time);
@@ -193,6 +200,27 @@ fn elapsed_since(started_at: u64) -> Duration {
     SystemTime::now()
         .duration_since(UNIX_EPOCH + Duration::from_secs(started_at))
         .unwrap_or_default()
+}
+
+/// 开播时长, 宽度固定, 数字跳动时旁边的按钮不跟着动
+///
+/// 用等宽数字; 字体不支持时, 按全是 0 的宽度占位
+fn time_view(label: &str) -> El {
+    let placeholder: String = label
+        .chars()
+        .map(|character| {
+            if character.is_ascii_digit() {
+                '0'
+            } else {
+                character
+            }
+        })
+        .collect();
+    let (width, _) = measure(&placeholder, &[], theme::TEXT_STRONG, None);
+
+    capsule_text(label)
+        .font_features([(*b"tnum", 1)])
+        .min_w(width + TIME_SLACK + TIME_PADDING * 2.0)
 }
 
 /// 显示为 `时:分:秒`, 超过一天时小时继续增加
