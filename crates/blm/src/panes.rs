@@ -259,7 +259,7 @@ impl<T> Panes<T> {
     }
 
     /// 从上到下, 从左到右排列窗格
-    fn reading_order(&self) -> Vec<PaneId> {
+    pub(crate) fn reading_order(&self) -> Vec<PaneId> {
         let mut panes: Vec<_> = self.layout.panes().iter().collect();
         panes.sort_by_key(|pane| (pane.area().row, pane.area().column));
 

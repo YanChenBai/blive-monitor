@@ -3,6 +3,7 @@ mod controls;
 mod divider;
 mod flyout;
 mod menus;
+mod mixer;
 mod pane;
 mod rail;
 mod rearrange;
@@ -25,7 +26,7 @@ use self::rearrange::Gesture;
 use self::search::{Purpose, Search};
 use crate::background::{Message, Services, Task};
 use crate::library::Library;
-use crate::live::{Live, LiveId, LiveMessage};
+use crate::live::{Live, LiveId, LiveMessage, MasterVolume};
 use crate::panes::Panes;
 use crate::pictures::Pictures;
 use crate::saved::{self, Saved, SavedWindow, Saver};
@@ -94,6 +95,9 @@ struct MainWindow {
     /// 布局和正在播放的直播
     panes: Panes<Live>,
 
+    /// 按比例影响所有直播的音量
+    master: MasterVolume,
+
     /// 换到更小的布局时放不下的直播, 换回来时恢复
     parked: Vec<u64>,
 
@@ -158,6 +162,9 @@ enum Overlay {
     /// 搜索框
     Search,
 
+    /// 调音台
+    Mixer,
+
     /// 窗格的右键菜单
     PaneMenu {
         /// 点击的窗格
@@ -196,6 +203,7 @@ impl MainWindow {
             services: None,
             pictures: None,
             panes: Panes::new(Preset::Four),
+            master: MasterVolume::default(),
             parked: Vec::new(),
             library: Library::default(),
             rooms_request: None,
@@ -433,8 +441,9 @@ impl MainWindow {
 
         let id = LiveId(self.next_live);
         self.next_live += 1;
-        self.panes
-            .put(pane, Live::start(id, room_id, settings, services));
+        let mut live = Live::start(id, room_id, settings, services);
+        live.set_master(self.master);
+        self.panes.put(pane, live);
     }
 
     /// 换布局
@@ -518,6 +527,7 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
     match window.overlay {
         None => Vec::new(),
         Some(Overlay::Search) => vec![search::view(window)],
+        Some(Overlay::Mixer) => vec![mixer::view(window)],
         Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
         Some(Overlay::Layouts { x, y }) => menus::layouts(x, y),
     }

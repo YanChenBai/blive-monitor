@@ -9,7 +9,7 @@ use blm_store::{Store, StoreError};
 use rune::WindowPlacement;
 use serde::{Deserialize, Serialize};
 
-use crate::live::LiveSettings;
+use crate::live::{LiveSettings, MasterVolume};
 
 /// 保存 [`Session`] 的名字
 const SESSION: &str = "session";
@@ -36,6 +36,9 @@ pub(crate) struct Session {
 
     /// 窗口是否置顶
     pub(crate) is_on_top: bool,
+
+    /// 总音量
+    pub(crate) master: MasterVolume,
 
     /// 窗格的排列, 第一次打开时为空
     pub(crate) layout: Option<Layout>,

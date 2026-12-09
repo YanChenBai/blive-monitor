@@ -12,7 +12,9 @@ use crate::background::{Services, Task};
 
 pub(crate) use self::danmaku::DanmakuLayer;
 use self::settings::MAX_VOLUME;
-pub(crate) use self::settings::{DANMAKU_FONT_SIZE, DANMAKU_ROWS, DanmakuSettings, LiveSettings};
+pub(crate) use self::settings::{
+    DANMAKU_FONT_SIZE, DANMAKU_ROWS, DanmakuSettings, LiveSettings, MasterVolume,
+};
 
 /// 清晰度编号和它适合的窗格高度上限, 单位是物理像素
 ///
@@ -108,6 +110,9 @@ pub(crate) struct Live {
     /// 是否静音
     is_muted: bool,
 
+    /// 总音量, 只影响播放器, 不影响显示的音量
+    master: MasterVolume,
+
     /// 播放器, 未开播时为空
     player: Option<Player>,
 
@@ -160,6 +165,7 @@ impl Live {
             size: (0, 0),
             volume: settings.volume,
             is_muted: settings.is_muted,
+            master: MasterVolume::default(),
             player: None,
             backup_urls: Vec::new(),
             failures: 0,
@@ -201,6 +207,12 @@ impl Live {
     pub(crate) fn set_volume(&mut self, volume: u8) {
         self.volume = volume.min(MAX_VOLUME);
         self.is_muted = false;
+        self.apply_volume();
+    }
+
+    /// 设置总音量, 这个直播自己的音量不变
+    pub(crate) fn set_master(&mut self, master: MasterVolume) {
+        self.master = master;
         self.apply_volume();
     }
 
@@ -396,7 +408,7 @@ impl Live {
         if self.player.is_none() {
             let options = PlayerOptions {
                 is_muted: self.is_muted,
-                volume: self.volume,
+                volume: self.master.scale(self.volume),
             };
             match Player::new(options, services.background.waker()) {
                 Ok(player) => {
@@ -488,7 +500,7 @@ impl Live {
     /// 把音量和静音状态告诉播放器
     fn apply_volume(&self) {
         if let Some(player) = &self.player {
-            player.set_volume(self.volume);
+            player.set_volume(self.master.scale(self.volume));
             player.set_muted(self.is_muted);
         }
     }

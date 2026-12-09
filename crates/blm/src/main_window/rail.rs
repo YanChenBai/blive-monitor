@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use blm_ui::{icon_button, icons, theme};
-use rune::{Anim, Cursor, El, Icon, PointerEvent, Transition, Tx, col, icon, row};
+use rune::{Anim, Cursor, El, Icon, PointerEvent, Transition, Tx, col, icon, row, spacer};
 
 use super::search::Purpose;
 use super::{MainWindow, controls, rearrange};
@@ -169,6 +169,7 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
 
     let search = button("rail/search", &icons::SEARCH, "搜索 (Ctrl+K)")
         .on_press(|window: &mut MainWindow| window.open_search(Purpose::Add(None)));
+    let mixer = button("rail/mixer", &icons::MIXER, "调音台").on_press(MainWindow::open_mixer);
 
     Some(
         col()
@@ -192,7 +193,7 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
                     window.rail.close_later(tx);
                 }
             })
-            .child(search),
+            .children([search, spacer(), mixer]),
     )
 }
 

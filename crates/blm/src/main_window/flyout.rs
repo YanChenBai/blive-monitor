@@ -249,6 +249,6 @@ fn labelled_slider(label: Option<&str>, value: f32, slider: El) -> El {
     clippy::cast_sign_loss,
     reason = "滑条的范围都在 0..=100 以内"
 )]
-fn rounded(value: f32) -> u8 {
+pub(super) fn rounded(value: f32) -> u8 {
     value.round() as u8
 }

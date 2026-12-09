@@ -126,6 +126,7 @@ fn saved_layout_and_rooms_survive_a_restart() {
         ..room(1, "甲")
     });
     window.toggle_on_top();
+    window.change_master(|master| master.set(30));
     let saved = window.snapshot();
     assert_eq!(MainWindow::from_saved(saved.clone()).snapshot(), saved);
 }
@@ -230,4 +231,29 @@ fn escape_closes_the_rail() {
     };
     runtime.update_if(|window, tx| window.handle_key(&escape, tx));
     assert!(!runtime.state.is_rail_floating());
+}
+
+#[test]
+fn mixer_opens_from_the_rail() {
+    let mut runtime = runtime();
+    runtime.click("rail/mixer");
+    assert_eq!(runtime.state.overlay, Some(Overlay::Mixer));
+}
+
+/// 总静音不改变直播自己的音量
+#[test]
+fn muting_the_master_keeps_each_volume() {
+    let mut runtime = runtime_with_live();
+    runtime.update(|window, _| window.open_mixer());
+    runtime.frame(0.016);
+    runtime.click("mixer/master/mute");
+
+    let volumes: Vec<_> = runtime
+        .state
+        .panes
+        .contents()
+        .map(|(_, live)| live.volume())
+        .collect();
+    assert_eq!(runtime.state.master.level(), 0);
+    assert_eq!(volumes, [LiveSettings::default().volume]);
 }

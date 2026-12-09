@@ -57,6 +57,60 @@ impl Default for LiveSettings {
     }
 }
 
+/// 总音量, 按比例影响所有直播, 不改变它们各自的音量
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct MasterVolume {
+    /// 音量, 静音时也保留
+    volume: u8,
+
+    /// 是否全部静音
+    is_muted: bool,
+}
+
+impl MasterVolume {
+    /// 实际的总音量, 静音时是 0
+    pub(crate) fn level(self) -> u8 {
+        if self.is_muted { 0 } else { self.volume }
+    }
+
+    /// 设置总音量并取消静音
+    pub(crate) fn set(&mut self, volume: u8) {
+        self.volume = volume.min(MAX_VOLUME);
+        self.is_muted = false;
+    }
+
+    /// 全部静音, 或者恢复原来的音量
+    pub(crate) fn toggle_muted(&mut self) {
+        self.is_muted = !self.is_muted;
+    }
+
+    /// 按总音量换算一个直播的音量
+    #[expect(clippy::cast_possible_truncation, reason = "结果不超过原来的音量")]
+    pub(crate) fn scale(self, volume: u8) -> u8 {
+        let maximum = u16::from(MAX_VOLUME);
+        let scaled = u16::from(volume) * u16::from(self.level().min(MAX_VOLUME));
+
+        ((scaled + maximum / 2) / maximum) as u8
+    }
+
+    /// 把读取到的数值限制在有效范围内, 数据库可能被手动改过
+    pub(crate) fn normalized(mut self) -> Self {
+        self.volume = self.volume.min(MAX_VOLUME);
+
+        self
+    }
+}
+
+impl Default for MasterVolume {
+    fn default() -> Self {
+        Self {
+            volume: MAX_VOLUME,
+            is_muted: false,
+        }
+    }
+}
+
 /// 弹幕的显示设置
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -84,6 +138,24 @@ impl Default for DanmakuSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn master_volume_scales_proportionally() {
+        let mut master = MasterVolume::default();
+        assert_eq!(master.scale(80), 80);
+        master.set(50);
+        assert_eq!(master.scale(80), 40);
+    }
+
+    #[test]
+    fn muted_master_silences_everything_and_restores_the_level() {
+        let mut master = MasterVolume::default();
+        master.set(50);
+        master.toggle_muted();
+        assert_eq!(master.scale(80), 0);
+        master.toggle_muted();
+        assert_eq!(master.scale(80), 40);
+    }
 
     /// 超出范围的音量, 行数和字号都改成最近的有效值
     #[test]
