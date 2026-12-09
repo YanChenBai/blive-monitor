@@ -4,7 +4,7 @@ use crate::glass::{Glass, glass};
 use crate::theme;
 
 /// 弹层和锚点之间的距离
-const GAP: f32 = 6.0;
+const GAP: f32 = 12.0;
 
 /// 弹层刚出现时的大小比例
 const POP_SCALE: f32 = 0.9;

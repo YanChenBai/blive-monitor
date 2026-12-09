@@ -22,7 +22,6 @@ impl MainWindow {
     /// 打开调音台
     pub(super) fn open_mixer(&mut self) {
         self.flyout.close();
-        self.rail.close();
         self.overlay = Some(Overlay::Mixer);
         self.modal_origin = Origin::CENTER;
     }
@@ -38,7 +37,7 @@ impl MainWindow {
 }
 
 /// 生成调音台, 总音量固定在左边, 其余放不下时横向滚动
-pub(super) fn view(window: &MainWindow) -> El {
+pub(super) fn view(window: &MainWindow) -> [El; 2] {
     let lives = window
         .panes
         .reading_order()

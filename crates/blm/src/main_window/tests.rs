@@ -89,7 +89,7 @@ fn drag(runtime: &mut Runtime<MainWindow>, from: (f32, f32), to: (f32, f32)) {
 fn on_page(runtime: &Runtime<MainWindow>, x: f32) -> (f32, f32) {
     let window = &runtime.state;
 
-    (window.page_left() + x * window.page_size().0, 200.0)
+    (x * window.page_size().0, 200.0)
 }
 
 /// 第一个窗格占窗格页的宽度
@@ -148,128 +148,25 @@ fn runtime_with_live() -> Runtime<MainWindow> {
     runtime
 }
 
-/// 把鼠标移到一个位置并刷新界面
-fn hover(runtime: &mut Runtime<MainWindow>, x: f32, y: f32) {
-    runtime.pointer_move(x, y);
-    runtime.frame(0.016);
-}
-
-/// 等动画结束后点一下, 并刷新界面
-fn click(runtime: &mut Runtime<MainWindow>, x: f32, y: f32) {
-    runtime.settle_all();
-    runtime.frame(0.016);
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.016);
-}
-
-/// 没有直播时功能栏固定显示, 窗格在它的右边
 #[test]
-fn rail_is_pinned_beside_empty_panes() {
-    let runtime = runtime();
-    let left = runtime.presented("page").map(|([x, ..], _)| x);
-    assert!(runtime.find("rail").is_some());
-    assert_eq!(left, Some(rail::WIDTH));
-}
-
-#[test]
-fn rail_is_hidden_while_something_plays() {
-    let runtime = runtime_with_live();
-    assert!(runtime.find("rail").is_none());
-}
-
-#[test]
-fn arrow_appears_only_near_the_left_edge() {
-    let mut runtime = runtime_with_live();
-    hover(&mut runtime, 300.0, 200.0);
-    assert!(runtime.find("rail-arrow").is_none());
-    hover(&mut runtime, 30.0, 200.0);
-    assert!(runtime.find("rail-arrow").is_some());
-}
-
-/// 箭头不能挡住窗格左下角的按钮
-#[test]
-fn arrow_stays_away_from_pane_controls() {
-    let mut runtime = runtime_with_live();
-    hover(&mut runtime, 20.0, 340.0);
-    assert!(runtime.find("rail-arrow").is_none());
-}
-
-/// 点箭头展开, 鼠标移开一段时间后收起
-#[test]
-fn rail_opens_from_the_arrow_and_closes_after_leaving() {
-    let mut runtime = runtime_with_live();
-    hover(&mut runtime, 10.0, 200.0);
-    hover(&mut runtime, 9.0, 200.0);
-    click(&mut runtime, 9.0, 200.0);
-    assert!(runtime.state.is_rail_floating());
-
-    hover(&mut runtime, 400.0, 200.0);
-    assert!(runtime.state.is_rail_floating());
-    runtime.update_if(|window, tx| window.poll(tx.clock() + 1.0, tx));
-    assert!(!runtime.state.is_rail_floating());
-}
-
-/// 点了箭头以后鼠标停在功能栏的位置, 它滑出来后不会自己收起, 仍然可以点搜索
-#[test]
-fn rail_stays_open_while_the_pointer_rests_on_it() {
-    let mut runtime = runtime_with_live();
-    hover(&mut runtime, 10.0, 200.0);
-    click(&mut runtime, 10.0, 200.0);
-    // 功能栏还在滑出来时, 鼠标轻微移动, 这时下面还是窗格
-    hover(&mut runtime, 12.0, 200.0);
-    runtime.update_if(|window, tx| window.poll(tx.clock() + 1.0, tx));
-    runtime.click("rail/search");
+fn search_opens_from_the_top_buttons() {
+    let mut runtime = runtime();
+    runtime.click("caption/search");
     assert_eq!(runtime.state.overlay, Some(Overlay::Search));
 }
 
-/// 按住箭头时鼠标轻微移动, 松手后仍然展开
+/// 点按钮打开的模态框从按下的位置弹出, 不是窗口中间
 #[test]
-fn arrow_click_survives_a_small_move() {
-    let mut runtime = runtime_with_live();
-    hover(&mut runtime, 10.0, 200.0);
-    runtime.settle_all();
-    runtime.frame(0.016);
-    runtime.pointer_down(10.0, 200.0);
-    hover(&mut runtime, 12.0, 202.0);
-    runtime.pointer_up(12.0, 202.0);
-    runtime.frame(0.016);
-    assert!(runtime.state.is_rail_floating());
-}
-
-/// 移开后很快又移回来, 功能栏不收起
-#[test]
-fn rail_stays_open_when_the_pointer_returns() {
-    let mut runtime = runtime_with_live();
-    hover(&mut runtime, 10.0, 200.0);
-    click(&mut runtime, 10.0, 200.0);
-    // 等功能栏完全滑出来
-    runtime.settle_all();
-    runtime.frame(0.016);
-
-    hover(&mut runtime, 400.0, 200.0);
-    hover(&mut runtime, 20.0, 200.0);
-    runtime.update_if(|window, tx| window.poll(tx.clock() + 1.0, tx));
-    assert!(runtime.state.is_rail_floating());
-}
-
-#[test]
-fn escape_closes_the_rail() {
-    let mut runtime = runtime_with_live();
-    hover(&mut runtime, 10.0, 200.0);
-    click(&mut runtime, 10.0, 200.0);
-    let escape = KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    };
-    runtime.update_if(|window, tx| window.handle_key(&escape, tx));
-    assert!(!runtime.state.is_rail_floating());
-}
-
-#[test]
-fn mixer_opens_from_the_rail() {
+fn modal_opened_by_click_grows_from_the_pointer() {
     let mut runtime = runtime();
-    runtime.click("rail/mixer");
+    runtime.click("caption/mixer");
+    assert_ne!(runtime.state.modal_origin, Origin::CENTER);
+}
+
+#[test]
+fn mixer_opens_from_the_top_buttons() {
+    let mut runtime = runtime();
+    runtime.click("caption/mixer");
     assert_eq!(runtime.state.overlay, Some(Overlay::Mixer));
 }
 
@@ -313,9 +210,9 @@ fn open_accounts(runtime: &mut Runtime<MainWindow>) {
 }
 
 #[test]
-fn accounts_open_from_the_rail() {
+fn accounts_open_from_the_top_buttons() {
     let mut runtime = runtime();
-    runtime.click("rail/account");
+    runtime.click("caption/account");
     assert_eq!(runtime.state.overlay, Some(Overlay::Accounts));
 }
 

@@ -17,11 +17,13 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
         .max_len(8)
         .on_edit(|s: &mut State| &mut s.edit)
         .on_submit(|s: &mut State, _| s.submitted += 1);
-    col().children((!state.closed).then(|| {
+    let dialog = (!state.closed).then(|| {
         modal("dialog", "编辑", input, |s: &mut State| {
             s.closed = true;
         })
-    }))
+    });
+
+    col().children(dialog.into_iter().flatten())
 }
 
 /// 输入框已经获得焦点的界面

@@ -150,11 +150,11 @@ fn view(gallery: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .child(right);
 
     let overlay = match gallery.open {
-        Open::Nothing => None,
-        Open::Menu => Some(menu()),
-        Open::Modal => Some(account_modal(gallery)),
-        Open::Flyout => Some(danmaku_flyout(gallery)),
-        Open::Quality => Some(quality(gallery)),
+        Open::Nothing => Vec::new(),
+        Open::Menu => vec![menu()],
+        Open::Modal => account_modal(gallery).into(),
+        Open::Flyout => vec![danmaku_flyout(gallery)],
+        Open::Quality => vec![quality(gallery)],
     };
 
     backdrop()
@@ -489,7 +489,7 @@ fn menu() -> El {
 }
 
 /// 账号模态框, 从按下的位置弹出
-fn account_modal(gallery: &Gallery) -> El {
+fn account_modal(gallery: &Gallery) -> [El; 2] {
     let log_in =
         block_button("modal/log-in", "登录新账号", ButtonKind::Primary).on_press(Gallery::close);
     let content = col()

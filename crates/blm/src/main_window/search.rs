@@ -144,7 +144,7 @@ fn handle_key(window: &mut MainWindow, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// 生成搜索框
-pub(super) fn view(window: &MainWindow) -> El {
+pub(super) fn view(window: &MainWindow) -> [El; 2] {
     let input = text_field(
         "search/input",
         "主播、标题、房间号或链接",

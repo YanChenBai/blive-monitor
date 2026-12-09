@@ -1,4 +1,4 @@
-use rune::{El, Transition, col, row, spacer, text};
+use rune::{El, Transition, col, el, row, spacer, text};
 
 use crate::glass::{Glass, glass};
 use crate::{icon_button, icons, theme};
@@ -52,13 +52,13 @@ impl Origin {
 ///
 /// 点外面, 按 Esc 或点关闭按钮时调用 `close`
 ///
-/// 返回值要挂在窗口的最外层; 同时有多个时, 只有最后一个响应操作
+/// 返回遮罩和模态框两个元素, 要挂在窗口的最外层; 同时有多个时, 只有最后一个响应操作
 pub fn modal<S: 'static>(
     key: &str,
     title: &str,
     content: El,
     close: impl Fn(&mut S) + Clone + 'static,
-) -> El {
+) -> [El; 2] {
     modal_from(key, title, content, Origin::CENTER, close)
 }
 
@@ -69,7 +69,7 @@ pub fn modal_from<S: 'static>(
     content: El,
     origin: Origin,
     close: impl Fn(&mut S) + Clone + 'static,
-) -> El {
+) -> [El; 2] {
     let close_button =
         icon_button(format!("{key}/close"), &icons::CLOSE, "关闭").on_press(close.clone());
     // 标题和列表项里的文字对齐
@@ -96,7 +96,7 @@ pub fn modal_surface<S: 'static>(
     label: &str,
     content: El,
     close: impl Fn(&mut S) + 'static,
-) -> El {
+) -> [El; 2] {
     modal_surface_from(key, label, content, Origin::CENTER, close)
 }
 
@@ -107,7 +107,7 @@ pub fn modal_surface_from<S: 'static>(
     content: El,
     origin: Origin,
     close: impl Fn(&mut S) + 'static,
-) -> El {
+) -> [El; 2] {
     let panel = col()
         .key(key)
         .role("dialog")
@@ -115,20 +115,28 @@ pub fn modal_surface_from<S: 'static>(
         .radius(theme::RADIUS_MODAL)
         .clip_rounded(theme::RADIUS_MODAL)
         .modal(true, close)
-        .transition(origin.transition())
-        .transition_motion(theme::POP, theme::EXIT)
         .child(content);
 
-    col()
+    let scrim = el()
         .key(format!("{key}/scrim"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .padding(WINDOW_MARGIN)
-        .center()
         .backdrop_blur(SCRIM_BLUR)
         .fill(theme::SCRIM)
         .transition(Transition::opacity())
-        .transition_motion(theme::ENTER, theme::EXIT)
-        .child(glass(panel, Glass::Thick))
+        .transition_motion(theme::ENTER, theme::EXIT);
+
+    // 和遮罩并列而不是放在遮罩里: 和父元素一起出现的元素只跟着父元素淡入,
+    // 自己的出现动画不播放. 这一层透明并铺满窗口, 缩放它就是把模态框从按下的位置放大
+    let layer = col()
+        .key(format!("{key}/layer"))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .padding(WINDOW_MARGIN)
+        .center()
+        .transition(origin.transition())
+        .transition_motion(theme::POP, theme::EXIT)
+        .child(glass(panel, Glass::Thick));
+
+    [scrim, layer]
 }
 
 #[cfg(test)]

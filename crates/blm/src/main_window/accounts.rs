@@ -47,7 +47,6 @@ impl MainWindow {
     /// 打开账号弹窗
     pub(super) fn open_accounts(&mut self) {
         self.flyout.close();
-        self.rail.close();
         self.overlay = Some(Overlay::Accounts);
         self.modal_origin = Origin::CENTER;
     }
@@ -242,7 +241,7 @@ async fn check(credentials: Vec<(AccountId, Credential)>, outbox: Outbox) {
 }
 
 /// 账号弹窗
-pub(super) fn view(window: &MainWindow) -> El {
+pub(super) fn view(window: &MainWindow) -> [El; 2] {
     let accounts = window.accounts.list();
     let hint = accounts.is_empty().then(|| {
         text("登录后能看更高的清晰度, 也能发弹幕")
@@ -335,7 +334,7 @@ fn account_row(window: &MainWindow, account: &SavedAccount) -> El {
 }
 
 /// 退出账号前的确认
-pub(super) fn confirm_view(window: &MainWindow, id: AccountId) -> Option<El> {
+pub(super) fn confirm_view(window: &MainWindow, id: AccountId) -> Option<[El; 2]> {
     let account = window
         .accounts
         .list()

@@ -12,7 +12,7 @@ use super::{MainWindow, pane};
 use crate::live::{DANMAKU_FONT_SIZE, DANMAKU_ROWS, DanmakuSettings, Live};
 
 /// 面板和按钮之间的距离
-const GAP: f32 = 4.0;
+const GAP: f32 = 12.0;
 
 /// 竖向滑条的长度
 const SLIDER_LENGTH: f32 = 96.0;

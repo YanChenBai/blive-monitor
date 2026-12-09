@@ -1,6 +1,7 @@
-use blm_ui::{capsule, icon_button, icons, selected, theme};
-use rune::{El, Tx, row};
+use blm_ui::{capsule, icon_button, icons, pressable, selected, theme};
+use rune::{El, Tx, el, row};
 
+use super::search::Purpose;
 use super::{MainWindow, Overlay};
 
 /// 鼠标离顶部这么近时显示
@@ -10,18 +11,47 @@ const REVEAL_HEIGHT: f32 = 56.0;
 const MARGIN: f32 = 8.0;
 
 /// 按钮的数量
-const BUTTON_COUNT: f32 = 5.0;
+const BUTTON_COUNT: f32 = 8.0;
 
-/// 胶囊的宽度
+/// 功能按钮和窗口按钮之间的竖线, 包括两边的空白
+const DIVIDER_WIDTH: f32 = 9.0;
+
+/// 竖线的高度
+const DIVIDER_HEIGHT: f32 = 18.0;
+
+/// 账号头像的大小
+const AVATAR: f32 = 26.0;
+
+/// 胶囊的宽度; 竖线也算一个元素, 所以间隔比按钮多一个
 const CAPSULE_WIDTH: f32 = theme::ICON_BUTTON * BUTTON_COUNT
-    + theme::CAPSULE_GAP * (BUTTON_COUNT - 1.0)
+    + DIVIDER_WIDTH
+    + theme::CAPSULE_GAP * BUTTON_COUNT
     + theme::CAPSULE_PADDING * 2.0;
 
-/// 窗口按钮占用的宽度, 右上角窗格的名字要让开
+/// 顶部按钮占用的宽度, 右上角窗格的名字要让开
 pub(super) const WIDTH: f32 = CAPSULE_WIDTH + MARGIN * 2.0;
 
-/// 生成窗口按钮, 没有直播时一直显示
+/// 生成顶部的按钮: 左边是搜索, 调音台和账号, 右边是窗口按钮
+///
+/// 鼠标靠近顶部, 或者没有直播时显示
 pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
+    let search = icon_button("caption/search", &icons::SEARCH, "搜索 (Ctrl+K)").on_press_tx(
+        |window: &mut MainWindow, tx: &mut Tx| {
+            window.open_at_press(tx, |window| window.open_search(Purpose::Add(None)));
+        },
+    );
+    let mixer = icon_button("caption/mixer", &icons::MIXER, "调音台").on_press_tx(
+        |window: &mut MainWindow, tx: &mut Tx| window.open_at_press(tx, MainWindow::open_mixer),
+    );
+    let account = account_button(window).on_press_tx(|window: &mut MainWindow, tx: &mut Tx| {
+        window.open_at_press(tx, MainWindow::open_accounts);
+    });
+    let divider = el()
+        .w(DIVIDER_WIDTH)
+        .h(DIVIDER_HEIGHT)
+        .center()
+        .child(el().w(1.0).h_full().fill(theme::HOVER_RIM));
+
     let maximize = if is_maximized { "还原" } else { "最大化" };
     let layout = icon_button("caption/layout", &icons::LAYOUT, "窗格布局").on_press(
         |window: &mut MainWindow| {
@@ -50,7 +80,10 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
 
     let is_choosing_layout = matches!(window.overlay, Some(Overlay::Layouts { .. }));
     let is_visible = window.is_near_top || is_choosing_layout || window.panes.is_empty();
-    let buttons = capsule("caption/buttons", [layout, pin, minimize, maximize, close])
+    let buttons = [
+        search, mixer, account, divider, layout, pin, minimize, maximize, close,
+    ];
+    let buttons = capsule("caption/buttons", buttons)
         .pin(None, Some(MARGIN), Some(MARGIN), None)
         .opacity(if is_visible { 1.0 } else { 0.0 })
         .opacity_motion(theme::ENTER);
@@ -62,4 +95,17 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .h(REVEAL_HEIGHT)
         .on_hover_change(|window: &mut MainWindow, is_inside, _| window.is_near_top = is_inside)
         .child(buttons)
+}
+
+/// 默认账号的头像, 没有登录时是人形图标
+fn account_button(window: &MainWindow) -> El {
+    let Some(account) = window.accounts.default_account() else {
+        return icon_button("caption/account", &icons::USER, "登录");
+    };
+
+    pressable(row(), "caption/account", "账号")
+        .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
+        .radius(theme::ICON_BUTTON / 2.0)
+        .help(account.name.as_str())
+        .child(window.picture(&account.name, &account.avatar_url, AVATAR))
 }

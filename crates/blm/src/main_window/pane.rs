@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
 use super::rearrange::Gesture;
 use super::search::Purpose;
-use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rail, rearrange};
+use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rearrange};
 use crate::live::{Live, Playback};
 
 /// 主播头像的大小
@@ -118,8 +118,6 @@ fn empty_view(pane: PaneId) -> El {
         .press_on_return()
         .center()
         .fill(theme::BACKGROUND)
-        .hover_fill(theme::CARD)
-        .hover_motion(theme::HOVER, theme::HOVER)
         .cursor(Cursor::Pointer)
         .on_press(move |window: &mut MainWindow| window.open_search(Purpose::Add(Some(pane))))
         .child(icon(&icons::PLUS, EMPTY_ICON).color(theme::FAINT))
@@ -130,12 +128,6 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_
     let is_corner = frame.y < 1.0 && frame.x + frame.width > page_width - 1.0;
     let reserved = if is_corner && window.is_near_top {
         caption::WIDTH
-    } else {
-        0.0
-    };
-
-    let covered = if frame.x < 1.0 && window.is_rail_floating() {
-        rail::WIDTH
     } else {
         0.0
     };
@@ -175,8 +167,8 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_
         .children(picture)
         .child(danmaku)
         .children(status_view(&live.playback))
-        .child(info_view(window, live, covered, reserved))
-        .child(controls::view(pane, live, frame.width, covered))
+        .child(info_view(window, live, reserved))
+        .child(controls::view(pane, live, frame.width))
 }
 
 /// 窗格和它弹出的面板共用一个悬停状态, 鼠标移到面板上时控件不消失
@@ -186,8 +178,8 @@ pub(super) fn hover_group(pane: PaneId) -> String {
 
 /// 顶部的主播头像, 名字和标题
 ///
-/// `covered` 是左边被功能栏盖住的宽度, `reserved` 是给窗口按钮让出的宽度
-fn info_view(window: &MainWindow, live: &Live, covered: f32, reserved: f32) -> El {
+/// `reserved` 是给窗口按钮让出的宽度
+fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
     let Some(room) = &live.room else {
         return el();
     };
@@ -197,7 +189,7 @@ fn info_view(window: &MainWindow, live: &Live, covered: f32, reserved: f32) -> E
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .center_y()
         .gap(8.0)
-        .pl(10.0 + covered)
+        .pl(10.0)
         .pr(10.0 + reserved)
         .pt(8.0)
         .pb(20.0)

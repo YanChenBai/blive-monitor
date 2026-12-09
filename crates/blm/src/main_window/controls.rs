@@ -22,11 +22,11 @@ const VOLUME_STEP: f32 = 5.0;
 
 /// 生成控制条
 ///
-/// `width` 是窗格的宽度, `covered` 是左边被功能栏盖住的宽度
-pub(super) fn view(pane: PaneId, live: &Live, width: f32, covered: f32) -> El {
+/// `width` 是窗格的宽度
+pub(super) fn view(pane: PaneId, live: &Live, width: f32) -> El {
     let time = live
         .started_at
-        .filter(|_| width - covered >= TIME_MIN_WIDTH)
+        .filter(|_| width >= TIME_MIN_WIDTH)
         .map(|started_at| capsule_text(format_elapsed(elapsed_since(started_at))));
     let playback = [pause_button(pane, live), refresh_button(pane)]
         .into_iter()
@@ -41,7 +41,6 @@ pub(super) fn view(pane: PaneId, live: &Live, width: f32, covered: f32) -> El {
         .h(HEIGHT)
         .items_end()
         .padding(MARGIN)
-        .pl(MARGIN + covered)
         .group_opacity(0.0, 1.0)
         .hover_motion(theme::ENTER, theme::EXIT)
         .child(capsule(key(pane, "playback"), playback))
