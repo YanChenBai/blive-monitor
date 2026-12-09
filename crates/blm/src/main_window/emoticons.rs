@@ -86,8 +86,11 @@ impl MainWindow {
             return;
         }
 
+        let Some(client) = self.sender_client(room_id) else {
+            return;
+        };
+
         let outbox = services.background.outbox();
-        let client = services.client.clone();
         let task = services.background.spawn(async move {
             let result = client.emoticons(room_id).await;
             outbox.send(Message::Emoticons(room_id, result));

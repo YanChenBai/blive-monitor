@@ -10,6 +10,7 @@ mod mixer;
 mod pane;
 mod rearrange;
 mod search;
+mod senders;
 mod session;
 
 use std::time::Duration;
@@ -214,6 +215,18 @@ enum Overlay {
 
         /// 发给哪个直播间, 真实房间号
         room_id: u64,
+    },
+
+    /// 切换发弹幕账号的弹层
+    Senders {
+        /// 头像所在的窗格
+        pane: PaneId,
+
+        /// 给哪个直播间选, 真实房间号
+        room_id: u64,
+
+        /// 从窄窗格的输入弹层打开, 这时挂在发弹幕按钮上
+        is_from_popover: bool,
     },
 
     /// 选表情的弹层
@@ -648,6 +661,11 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
             room_id,
             is_from_popover,
         }) => vec![emoticons::view(window, pane, room_id, is_from_popover)],
+        Some(Overlay::Senders {
+            pane,
+            room_id,
+            is_from_popover,
+        }) => vec![senders::view(window, pane, room_id, is_from_popover)],
         Some(Overlay::Layouts { at }) => menus::layouts(window, at),
     }
 }

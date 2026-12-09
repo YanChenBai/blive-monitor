@@ -3,6 +3,8 @@ use std::ops::RangeInclusive;
 use blm_api::Quality;
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::AccountId;
+
 /// 音量的上限, 更大会破音
 pub(crate) const MAX_VOLUME: u8 = 100;
 
@@ -27,6 +29,9 @@ pub(crate) struct LiveSettings {
 
     /// 弹幕的显示设置
     pub(crate) danmaku: DanmakuSettings,
+
+    /// 在这个直播间发弹幕用的账号, 空表示用默认账号
+    pub(crate) sender: Option<AccountId>,
 }
 
 impl LiveSettings {
@@ -53,6 +58,7 @@ impl Default for LiveSettings {
             is_muted: false,
             quality: None,
             danmaku: DanmakuSettings::default(),
+            sender: None,
         }
     }
 }

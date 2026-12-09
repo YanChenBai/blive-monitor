@@ -7,7 +7,7 @@ use blm_layout::PaneId;
 use blm_ui::{capsule, disabled, icon_button, icons, popover, pressable, theme};
 use rune::{Align, Color, El, Key, KeyEvent, Side, TextEdit, Tx, text, text_input};
 
-use super::{MainWindow, Overlay, pane};
+use super::{MainWindow, Overlay, pane, senders};
 use crate::background::{Message, Outbox, Task};
 use crate::live::Live;
 
@@ -119,6 +119,15 @@ impl MainWindow {
         tx.focus(input_key(pane), false);
     }
 
+    /// 直播间换了发弹幕的账号, 上限和表情要重新查询
+    pub(super) fn forget_account_limits(&mut self, room_id: u64) {
+        let composer = &mut self.composer;
+        composer.limits.remove(&room_id);
+        composer.limit_requests.remove(&room_id);
+        composer.emoticons.remove(&room_id);
+        composer.emoticon_requests.remove(&room_id);
+    }
+
     /// 换了默认账号后上限和表情都可能不同, 重新查询
     pub(super) fn reset_composer(&mut self) {
         let composer = &mut self.composer;
@@ -176,8 +185,11 @@ impl MainWindow {
             return;
         }
 
+        let Some(client) = self.sender_client(room_id) else {
+            return;
+        };
+
         let outbox = services.background.outbox();
-        let client = services.client.clone();
         let task = services
             .background
             .spawn(send(client, room_id, danmaku, outbox));
@@ -220,8 +232,11 @@ impl MainWindow {
             return;
         }
 
+        let Some(client) = self.sender_client(room_id) else {
+            return;
+        };
+
         let outbox = services.background.outbox();
-        let client = services.client.clone();
         let task = services.background.spawn(async move {
             let result = client.danmaku_limit(room_id).await;
             outbox.send(Message::DanmakuLimit(room_id, result));
@@ -309,7 +324,7 @@ pub(super) fn compose_button_key(pane: PaneId) -> String {
 /// 输入框所在的胶囊: 输入框, 字数, 表情和发送; 没有登录时是一个登录按钮
 fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
     let key = format!("composer/{pane:?}");
-    let Some(account) = window.accounts.default_account() else {
+    let Some(account) = window.sender(room_id) else {
         let log_in = pressable(rune::row(), format!("{key}/login"), "登录后发弹幕")
             .grow(1.0)
             .h(theme::ICON_BUTTON)
@@ -344,7 +359,6 @@ fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
         .h(theme::ICON_BUTTON)
         .px(12.0)
         .align_y(Align::Center)
-        .help(format!("发言账号：{}", account.name))
         .on_edit(move |window: &mut MainWindow| window.composer.drafts.entry(room_id).or_default())
         .on_input_key(handle_key)
         .on_submit(move |window: &mut MainWindow, _| window.send_draft(room_id))
@@ -373,7 +387,11 @@ fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
     let can_send_now = !composer.is_sending(room_id) && can_send(&draft.text, limit);
     let send = disabled(send, !can_send_now);
 
-    let children = [input].into_iter().chain(count).chain([emoticons, send]);
+    let sender = senders::button(window, pane, account);
+    let children = [sender, input]
+        .into_iter()
+        .chain(count)
+        .chain([emoticons, send]);
 
     bar(key, children)
 }

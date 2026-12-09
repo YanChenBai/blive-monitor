@@ -113,7 +113,16 @@ impl Accounts {
 
     /// 默认账号的登录信息, 需要重新登录时为空, 这时以游客身份访问
     pub(crate) fn default_credential(&self) -> Option<Credential> {
-        let id = self.saved.default?;
+        self.credential(self.saved.default?)
+    }
+
+    /// 一个账号的信息, 已经退出时为空
+    pub(crate) fn account(&self, id: AccountId) -> Option<&SavedAccount> {
+        self.saved.accounts.iter().find(|account| account.id == id)
+    }
+
+    /// 一个账号可以用的登录信息, 需要重新登录时为空
+    pub(crate) fn credential(&self, id: AccountId) -> Option<Credential> {
         if self.expired.contains(&id) {
             return None;
         }

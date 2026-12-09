@@ -8,6 +8,7 @@ use blm_api::{ApiError, LiveEvent, Quality, QualityOption, REFERER, Room, Stream
 use blm_player::{EndReason, Player, PlayerEvent, PlayerOptions, Source};
 use rune::NativeSurface;
 
+use crate::accounts::AccountId;
 use crate::background::{Services, Task};
 
 pub(crate) use self::danmaku::DanmakuLayer;
@@ -86,6 +87,9 @@ pub(crate) struct Live {
     /// 画面上的弹幕
     pub(crate) danmaku: DanmakuLayer,
 
+    /// 发弹幕用的账号, 空表示用默认账号
+    pub(crate) sender: Option<AccountId>,
+
     /// 开播时间, 从 1970 年起的秒数
     pub(crate) started_at: Option<u64>,
 
@@ -150,6 +154,7 @@ impl Live {
             room: None,
             playback: Playback::Loading,
             danmaku: DanmakuLayer::new(settings.danmaku),
+            sender: settings.sender,
             started_at: None,
             options: Vec::new(),
             current_quality: None,
@@ -174,6 +179,7 @@ impl Live {
             is_muted: self.is_muted,
             quality: self.chosen_quality,
             danmaku: self.danmaku.settings(),
+            sender: self.sender,
         }
     }
 

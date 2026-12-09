@@ -384,3 +384,46 @@ fn compose_button_opens_the_input_as_a_popover() {
         Some(Overlay::Composer { pane: opened, .. }) if opened == pane
     ));
 }
+
+/// 登录了两个账号, 第一个窗格里有直播
+fn runtime_with_two_accounts() -> Runtime<MainWindow> {
+    let mut runtime = runtime_with_room();
+    sign_in(&mut runtime, 1);
+    sign_in(&mut runtime, 2);
+
+    runtime
+}
+
+#[test]
+fn sender_avatar_opens_the_account_popover() {
+    let mut runtime = runtime_with_two_accounts();
+    let pane = first_pane(&runtime);
+    runtime.click(&format!("composer/{pane:?}/sender"));
+    assert!(matches!(
+        runtime.state.overlay,
+        Some(Overlay::Senders { pane: opened, .. }) if opened == pane
+    ));
+}
+
+/// 选了不是默认的账号, 这个直播间记住它
+#[test]
+fn choosing_another_account_is_remembered_for_the_room() {
+    let mut runtime = runtime_with_two_accounts();
+    let pane = first_pane(&runtime);
+    let other = runtime
+        .state
+        .accounts
+        .list()
+        .iter()
+        .map(|account| account.id)
+        .find(|id| !runtime.state.accounts.is_default(*id))
+        .unwrap();
+
+    runtime.click(&format!("composer/{pane:?}/sender"));
+    runtime.settle_all();
+    runtime.click(&format!("senders/{}", other.0));
+    assert_eq!(
+        runtime.state.panes.get(pane).unwrap().settings().sender,
+        Some(other)
+    );
+}
