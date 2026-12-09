@@ -285,7 +285,7 @@ fn buttons() -> El {
 
 /// 所有图标
 fn glyphs() -> El {
-    let all: [&'static Icon; 26] = [
+    let all: [&'static Icon; 28] = [
         &icons::PANES,
         &icons::SEARCH,
         &icons::MIXER,
@@ -300,6 +300,8 @@ fn glyphs() -> El {
         &icons::VOLUME,
         &icons::VOLUME_OFF,
         &icons::DANMAKU,
+        &icons::COMPOSE,
+        &icons::SEND,
         &icons::EMOTICON,
         &icons::EXPAND,
         &icons::EXTERNAL,
@@ -313,7 +315,7 @@ fn glyphs() -> El {
         &icons::USER,
         &icons::LOG_OUT,
     ];
-    let [first, second] = [&all[..13], &all[13..]];
+    let [first, second] = [&all[..14], &all[14..]];
     let line = |glyphs: &[&'static Icon]| {
         capsule(
             format!("glyphs/{}", glyphs[0].name),

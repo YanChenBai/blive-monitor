@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blm_layout::PaneId;
 use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
-use rune::{El, row, spacer, text};
+use rune::{El, Tx, row, spacer, text};
 
 use super::flyout::{self, Kind};
 use super::{MainWindow, pane};
@@ -44,9 +44,13 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .into_iter()
         .chain([pause_button(pane, live), refresh_button(pane)])
         .chain(time);
-    let settings = [volume_button(pane, live), danmaku_button(pane, live)]
-        .into_iter()
-        .chain(quality_button(pane, live));
+    let settings = [
+        compose_button(pane),
+        volume_button(pane, live),
+        danmaku_button(pane, live),
+    ]
+    .into_iter()
+    .chain(quality_button(pane, live));
 
     row()
         .key("controls")
@@ -106,6 +110,12 @@ fn refresh_button(pane: PaneId) -> El {
             window.with_live(pane, Live::refresh);
         },
     )
+}
+
+/// 打开发弹幕的输入框, 没有登录时打开登录窗口
+fn compose_button(pane: PaneId) -> El {
+    icon_button(key(pane, "compose"), &icons::COMPOSE, "发弹幕 (Enter)")
+        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| window.open_composer(pane, tx))
 }
 
 /// 点击静音, 滚轮调音量, 悬停显示滑条

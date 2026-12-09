@@ -273,3 +273,71 @@ fn confirming_log_out_removes_the_account() {
         (Some(Overlay::Accounts), 0)
     );
 }
+
+/// 有直播间信息的直播, 可以发弹幕
+fn runtime_with_room() -> Runtime<MainWindow> {
+    let mut runtime = runtime_with_live();
+    let pane = first_pane(&runtime);
+    runtime.update(|window, _| {
+        if let Some(live) = window.panes.get_mut(pane) {
+            live.room = Some(room(1, "甲"));
+        }
+    });
+    runtime.frame(0.016);
+
+    runtime
+}
+
+/// 打开第一个窗格的输入框
+fn open_composer(runtime: &mut Runtime<MainWindow>) {
+    let pane = first_pane(runtime);
+    runtime.update(|window, tx| window.open_composer(pane, tx));
+    runtime.settle_all();
+    runtime.frame(0.016);
+}
+
+#[test]
+fn composer_needs_an_account() {
+    let mut runtime = runtime_with_room();
+    open_composer(&mut runtime);
+    assert!(runtime.find("composer").is_none());
+}
+
+#[test]
+fn composer_opens_above_the_controls() {
+    let mut runtime = runtime_with_room();
+    sign_in(&mut runtime, 1);
+    open_composer(&mut runtime);
+    assert!(runtime.find("composer").is_some());
+}
+
+/// Esc 收起输入框, 再打开时没发的文字还在
+#[test]
+fn escape_closes_the_composer_and_keeps_the_draft() {
+    let mut runtime = runtime_with_room();
+    sign_in(&mut runtime, 1);
+    open_composer(&mut runtime);
+    runtime.paste("你好");
+    runtime.frame(0.016);
+
+    press(&mut runtime, Key::Escape);
+    assert!(runtime.find("composer").is_none());
+    open_composer(&mut runtime);
+    assert_eq!(runtime.state.composer.edit.text, "你好");
+}
+
+#[test]
+fn enter_over_a_pane_opens_the_composer() {
+    let mut runtime = runtime_with_room();
+    sign_in(&mut runtime, 1);
+    let pane = first_pane(&runtime);
+    runtime.update(|window, _| window.hovered = Some(pane));
+    let enter = KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    };
+    runtime.update_if(|window, tx| window.handle_key(&enter, tx));
+    runtime.settle_all();
+    runtime.frame(0.016);
+    assert!(runtime.find("composer").is_some());
+}

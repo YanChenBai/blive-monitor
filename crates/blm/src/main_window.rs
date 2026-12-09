@@ -1,5 +1,6 @@
 mod accounts;
 mod caption;
+mod composer;
 mod controls;
 mod divider;
 mod flyout;
@@ -21,6 +22,7 @@ use rune::{
 };
 
 pub(crate) use self::accounts::LoginResult;
+use self::composer::Composer;
 use self::flyout::Flyout;
 use self::rearrange::Gesture;
 use self::search::{Purpose, Search};
@@ -139,6 +141,9 @@ struct MainWindow {
     /// 控制条上方的小面板
     flyout: Flyout,
 
+    /// 发弹幕的输入框
+    composer: Composer,
+
     /// 正在进行的拖动
     gesture: Option<Gesture>,
 
@@ -230,6 +235,7 @@ impl MainWindow {
             modal_origin: Origin::CENTER,
             search: Search::default(),
             flyout: Flyout::default(),
+            composer: Composer::default(),
             gesture: None,
             is_near_top: false,
             hovered: None,
@@ -315,6 +321,8 @@ impl MainWindow {
                 Message::Rooms(Err(error)) => tracing::warn!("查询开播状态失败：{error}"),
                 Message::Login(id, result) => self.receive_login(id, result, tx),
                 Message::AccountChecked(id, result) => self.receive_account_check(id, result),
+                Message::DanmakuLimit(room_id, result) => self.receive_limit(room_id, result),
+                Message::DanmakuSent(room_id, result) => self.receive_sent(room_id, result, tx),
             }
         }
 
@@ -370,8 +378,16 @@ impl MainWindow {
     }
 
     /// 窗口的快捷键, 已经处理时返回 `true`
-    fn handle_key(&mut self, event: &KeyEvent, _tx: &mut Tx) -> bool {
+    fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         match event.key {
+            // 鼠标在哪个窗格上就给哪个直播间发
+            Key::Enter if self.overlay.is_none() => {
+                let Some(pane) = self.hovered else {
+                    return false;
+                };
+                self.open_composer(pane, tx);
+                true
+            }
             Key::Command('k') => {
                 self.open_search(Purpose::Add(None));
                 true

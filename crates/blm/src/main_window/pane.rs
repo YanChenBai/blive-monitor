@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, text};
 
 use super::rearrange::Gesture;
 use super::search::Purpose;
-use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, controls, rearrange};
+use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, composer, controls, rearrange};
 use crate::live::{Live, Playback};
 
 /// 空窗格里加号的大小
@@ -155,6 +155,7 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame) -> El
         .child(danmaku)
         .children(status_view(&live.playback))
         .child(controls::view(window, pane, live, frame.width))
+        .children(composer::view(window, pane, frame.width))
 }
 
 /// 窗格和它弹出的面板共用一个悬停状态, 鼠标移到面板上时控件不消失

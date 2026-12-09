@@ -30,6 +30,12 @@ pub(crate) enum Message {
 
     /// 启动后检查一个账号的登录
     AccountChecked(AccountId, Result<Account, ApiError>),
+
+    /// 真实房间号和弹幕字数上限
+    DanmakuLimit(u64, Result<usize, ApiError>),
+
+    /// 真实房间号和弹幕的发送结果
+    DanmakuSent(u64, Result<(), ApiError>),
 }
 
 /// 各个直播共用的接口和后台任务

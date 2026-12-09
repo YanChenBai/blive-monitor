@@ -186,6 +186,8 @@ impl MainWindow {
         for live in self.panes.contents_mut() {
             live.switch_account(services);
         }
+
+        self.reset_composer();
     }
 
     /// 在后台删除账号的 cookie 和网页数据

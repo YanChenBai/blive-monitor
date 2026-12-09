@@ -38,6 +38,12 @@ icons! {
     /// 关闭
     CLOSE = "close";
 
+    /// 写弹幕
+    COMPOSE = "compose";
+
+    /// 发送
+    SEND = "send";
+
     /// 最小化
     MINIMIZE = "minimize";
 
