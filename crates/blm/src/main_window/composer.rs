@@ -57,6 +57,11 @@ struct Target {
 }
 
 impl Composer {
+    /// 是否显示
+    pub(super) fn is_open(&self) -> bool {
+        self.is_open
+    }
+
     /// 字数上限, 没查到时用默认值
     fn limit(&self) -> usize {
         self.limit.unwrap_or(DEFAULT_LIMIT)

@@ -50,6 +50,11 @@ pub(super) struct Flyout {
 }
 
 impl Flyout {
+    /// 是否有面板开着
+    pub(super) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// 立即关闭面板
     pub(super) fn close(&mut self) {
         *self = Self::default();

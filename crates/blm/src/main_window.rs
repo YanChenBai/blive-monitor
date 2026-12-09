@@ -23,6 +23,7 @@ use rune::{
 
 pub(crate) use self::accounts::LoginResult;
 use self::composer::Composer;
+use self::controls::AutoHide;
 use self::flyout::Flyout;
 use self::rearrange::Gesture;
 use self::search::{Purpose, Search};
@@ -144,6 +145,9 @@ struct MainWindow {
     /// 发弹幕的输入框
     composer: Composer,
 
+    /// 鼠标不动时隐藏控件
+    auto_hide: AutoHide,
+
     /// 正在进行的拖动
     gesture: Option<Gesture>,
 
@@ -236,6 +240,7 @@ impl MainWindow {
             search: Search::default(),
             flyout: Flyout::default(),
             composer: Composer::default(),
+            auto_hide: AutoHide::default(),
             gesture: None,
             is_near_top: false,
             hovered: None,
@@ -284,6 +289,17 @@ impl MainWindow {
             .take_if(|notice| notice.hides_at <= seconds)
             .is_some()
         {
+            has_changed = true;
+        }
+
+        // 鼠标在画面上时每秒都会来这里, 顺便检查要不要隐藏控件
+        let can_hide = self.overlay.is_none()
+            && self.gesture.is_none()
+            && !self.flyout.is_open()
+            && !self.composer.is_open();
+        if self.hovered.is_some() && self.auto_hide.poll(seconds, can_hide) {
+            // 不是由操作直接引起的改变默认没有动画
+            tx.animated();
             has_changed = true;
         }
 
@@ -535,6 +551,12 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .key("page")
         .w_full()
         .h_full()
+        .on_pointer_move_local(|window: &mut MainWindow, _, tx: &mut Tx| {
+            // 大多数移动不改变界面, 不需要重新生成
+            if !window.auto_hide.pointer_moved(tx.clock()) {
+                tx.live_only();
+            }
+        })
         .children(panes)
         .children(divider::view(window, size))
         .children(rearrange::view(window, size))

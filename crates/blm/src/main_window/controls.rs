@@ -29,6 +29,45 @@ pub(super) const HEIGHT: f32 = theme::CAPSULE + MARGIN * 2.0;
 /// 滚轮每次改变的音量
 const VOLUME_STEP: f32 = 5.0;
 
+/// 鼠标停下这么久后隐藏控件, 单位是秒
+const HIDE_DELAY: f64 = 2.5;
+
+/// 鼠标停在画面上一段时间后隐藏控件, 动一下就重新出现
+#[derive(Default)]
+pub(super) struct AutoHide {
+    /// 最近一次移动鼠标的时间
+    moved_at: f64,
+
+    /// 控件已经隐藏
+    is_hidden: bool,
+
+    /// 鼠标在控件上, 这时不隐藏
+    is_on_controls: bool,
+}
+
+impl AutoHide {
+    /// 鼠标移动了, 控件原本隐藏时返回 `true`
+    pub(super) fn pointer_moved(&mut self, seconds: f64) -> bool {
+        self.moved_at = seconds;
+
+        std::mem::take(&mut self.is_hidden)
+    }
+
+    /// 到时间就隐藏, 隐藏了返回 `true`
+    ///
+    /// `can_hide` 为假时说明有面板, 输入框或弹层开着, 不隐藏
+    pub(super) fn poll(&mut self, seconds: f64, can_hide: bool) -> bool {
+        let is_due = seconds >= self.moved_at + HIDE_DELAY;
+        if self.is_hidden || self.is_on_controls || !can_hide || !is_due {
+            return false;
+        }
+
+        self.is_hidden = true;
+
+        true
+    }
+}
+
 /// 生成控制条
 ///
 /// 左边是主播和播放控制, 右边是声音, 弹幕和清晰度
@@ -52,17 +91,23 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
     .into_iter()
     .chain(quality_button(pane, live));
 
+    let shown = if window.auto_hide.is_hidden { 0.0 } else { 1.0 };
+    let on_controls = |window: &mut MainWindow, is_inside, _: &mut Tx| {
+        window.auto_hide.is_on_controls = is_inside;
+    };
+
     row()
         .key("controls")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .h(HEIGHT)
         .items_end()
         .padding(MARGIN)
-        .group_opacity(0.0, 1.0)
+        .group_opacity(0.0, shown)
         .hover_motion(theme::ENTER, theme::EXIT)
-        .child(capsule(key(pane, "playback"), playback))
+        .opacity_motion(theme::ENTER)
+        .child(capsule(key(pane, "playback"), playback).on_hover_change(on_controls))
         .child(spacer())
-        .child(capsule(key(pane, "settings"), settings))
+        .child(capsule(key(pane, "settings"), settings).on_hover_change(on_controls))
 }
 
 /// 主播头像和名字, 悬停显示直播间标题; 还没有拿到直播间信息时不显示
@@ -200,6 +245,33 @@ fn format_elapsed(elapsed: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn controls_hide_after_the_pointer_rests() {
+        let mut auto_hide = AutoHide::default();
+        auto_hide.pointer_moved(10.0);
+        assert!(auto_hide.poll(10.0 + HIDE_DELAY, true));
+    }
+
+    #[test]
+    fn controls_stay_while_the_pointer_is_moving() {
+        let mut auto_hide = AutoHide::default();
+        auto_hide.pointer_moved(10.0);
+        assert!(!auto_hide.poll(11.0, true));
+    }
+
+    #[test]
+    fn controls_stay_while_something_is_open() {
+        let mut auto_hide = AutoHide::default();
+        assert!(!auto_hide.poll(HIDE_DELAY, false));
+    }
+
+    #[test]
+    fn moving_the_pointer_shows_hidden_controls() {
+        let mut auto_hide = AutoHide::default();
+        auto_hide.poll(HIDE_DELAY, true);
+        assert!(auto_hide.pointer_moved(HIDE_DELAY + 1.0));
+    }
 
     #[test]
     fn elapsed_time_keeps_counting_past_a_day() {
