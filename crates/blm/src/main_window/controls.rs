@@ -84,8 +84,9 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
     let playback = [pause_button(pane, live), refresh_button(pane)]
         .into_iter()
         .chain(time);
-    let settings = [volume_button(pane, live), danmaku_button(pane, live)]
+    let settings = composer::compose_button(pane, live, width)
         .into_iter()
+        .chain([volume_button(pane, live), danmaku_button(pane, live)])
         .chain(quality_button(pane, live));
 
     let input = composer::view(window, pane, live, width);

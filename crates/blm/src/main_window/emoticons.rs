@@ -23,8 +23,13 @@ const MAX_HEIGHT: f32 = 300.0;
 impl MainWindow {
     /// 打开窗格的表情弹层, 还没有表情时开始查询
     pub(super) fn open_emoticons(&mut self, pane: PaneId, room_id: u64) {
+        let is_from_popover = matches!(self.overlay, Some(Overlay::Composer { .. }));
         self.flyout.close();
-        self.overlay = Some(Overlay::Emoticons { pane, room_id });
+        self.overlay = Some(Overlay::Emoticons {
+            pane,
+            room_id,
+            is_from_popover,
+        });
 
         if let Some(packages) = self.composer.emoticons.get(&room_id) {
             let urls = image_urls(packages);
@@ -97,7 +102,7 @@ fn image_urls(packages: &[EmoticonPackage]) -> Vec<String> {
 /// 表情弹层, 挂在输入框的表情按钮上面
 ///
 /// 和窗格共用悬停状态, 鼠标移到弹层上时控件不消失
-pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
+pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popover: bool) -> El {
     let content = match window.composer.emoticons.get(&room_id) {
         Some(packages) if packages.iter().any(|package| !package.emoticons.is_empty()) => {
             let groups = packages
@@ -115,9 +120,16 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
         None => hint("正在加载表情…"),
     };
 
+    // 窄窗格的表情按钮在输入弹层里, 打开表情时输入弹层已经关上, 改挂在发弹幕按钮上
+    let anchor = if is_from_popover {
+        composer::compose_button_key(pane)
+    } else {
+        composer::emoticon_button_key(pane)
+    };
+
     popover(
         format!("emoticons/{pane:?}"),
-        composer::emoticon_button_key(pane),
+        anchor,
         Side::Top,
         Align::End,
         content,

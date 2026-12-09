@@ -4,10 +4,10 @@ use std::collections::HashMap;
 
 use blm_api::{ApiError, Client, EmoticonPackage, Message as Danmaku};
 use blm_layout::PaneId;
-use blm_ui::{capsule, disabled, icon_button, icons, pressable, theme};
-use rune::{Align, El, Key, KeyEvent, TextEdit, Tx, text, text_input};
+use blm_ui::{capsule, disabled, icon_button, icons, popover, pressable, theme};
+use rune::{Align, Color, El, Key, KeyEvent, Side, TextEdit, Tx, text, text_input};
 
-use super::MainWindow;
+use super::{MainWindow, Overlay, pane};
 use crate::background::{Message, Outbox, Task};
 use crate::live::Live;
 
@@ -24,6 +24,15 @@ pub(super) const MIN_PANE_WIDTH: f32 = 420.0;
 
 /// 输入框分到的空余宽度是两边空白的几倍
 const BAR_GROW: f32 = 6.0;
+
+/// 输入框胶囊上加的一层黑色的不透明度
+const BAR_SHADE: f32 = 0.5;
+
+/// 占位文字的颜色, 比一般的淡色亮, 在暗底上也看得清
+const PLACEHOLDER: Color = theme::MUTED;
+
+/// 窄窗格里输入弹层的宽度
+const POPOVER_WIDTH: f32 = 300.0;
 
 /// 选中文字的底色不透明度
 const SELECTION_OPACITY: f32 = 0.25;
@@ -84,6 +93,18 @@ impl Composer {
 }
 
 impl MainWindow {
+    /// 打开窄窗格的输入弹层并把焦点放进去; 没有登录时打开登录窗口
+    fn open_compose(&mut self, pane: PaneId, room_id: u64, tx: &mut Tx) {
+        if self.accounts.default_account().is_none() {
+            self.log_in(tx);
+            return;
+        }
+
+        self.flyout.close();
+        self.overlay = Some(Overlay::Composer { pane, room_id });
+        tx.focus(input_key(pane), false);
+    }
+
     /// 把焦点放到窗格的输入框; 没有登录时打开登录窗口
     pub(super) fn focus_composer(&mut self, pane: PaneId, tx: &mut Tx) {
         if self.accounts.default_account().is_none() {
@@ -241,6 +262,49 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         return None;
     }
 
+    // 两边的空白各占一份, 输入框占大头, 窗格宽时到上限为止, 留在中间
+    Some(
+        input_bar(window, pane, room_id)
+            .grow(BAR_GROW)
+            .min_w(0.0)
+            .max_w(MAX_WIDTH),
+    )
+}
+
+/// 窄窗格放不下输入框, 在右边胶囊里放一个按钮, 点开弹层输入
+pub(super) fn compose_button(pane: PaneId, live: &Live, width: f32) -> Option<El> {
+    let room_id = live.room.as_ref()?.id;
+    if width >= MIN_PANE_WIDTH {
+        return None;
+    }
+
+    Some(
+        icon_button(compose_button_key(pane), &icons::COMPOSE, "发弹幕").on_press_tx(
+            move |window: &mut MainWindow, tx: &mut Tx| window.open_compose(pane, room_id, tx),
+        ),
+    )
+}
+
+/// 窄窗格里输入用的弹层, 挂在发弹幕按钮上面
+pub(super) fn popover_view(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
+    popover(
+        format!("composer/{pane:?}/popover"),
+        compose_button_key(pane),
+        Side::Top,
+        Align::End,
+        input_bar(window, pane, room_id).w(POPOVER_WIDTH),
+        MainWindow::close_overlay,
+    )
+    .hover_group_shared(pane::hover_group(pane))
+}
+
+/// 发弹幕按钮的标识, 窄窗格的输入弹层和表情弹层对齐它
+pub(super) fn compose_button_key(pane: PaneId) -> String {
+    format!("composer/{pane:?}/compose")
+}
+
+/// 输入框所在的胶囊: 输入框, 字数, 表情和发送; 没有登录时是一个登录按钮
+fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
     let key = format!("composer/{pane:?}");
     let Some(account) = window.accounts.default_account() else {
         let log_in = pressable(rune::row(), format!("{key}/login"), "登录后发弹幕")
@@ -251,8 +315,8 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
             .hover_fill(theme::HOVER_FILL)
             .align_y(Align::Center)
             .on_press_tx(|window: &mut MainWindow, tx: &mut Tx| window.log_in(tx))
-            .child(text("登录后发弹幕").font(theme::TEXT).color(theme::FAINT));
-        return Some(bar(key, [log_in]));
+            .child(text("登录后发弹幕").font(theme::TEXT).color(PLACEHOLDER));
+        return bar(key, [log_in]);
     };
 
     let composer = &window.composer;
@@ -265,7 +329,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .key(input_key(pane))
         .single_line()
         .label(format!("以 {} 的身份发弹幕", account.name))
-        .placeholder("发个弹幕 (Enter)", theme::FAINT)
+        .placeholder("发个弹幕 (Enter)", PLACEHOLDER)
         .color(theme::FOREGROUND)
         .caret(
             theme::FOREGROUND,
@@ -308,28 +372,31 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
 
     let children = [input].into_iter().chain(count).chain([emoticons, send]);
 
-    Some(bar(key, children))
+    bar(key, children)
 }
 
 /// 输入框外面的胶囊, 和两边的按钮胶囊一样高
+///
+/// 比按钮胶囊暗一些: 画面很亮时, 半透明的玻璃上看不清占位文字
 fn bar(key: String, children: impl IntoIterator<Item = El>) -> El {
-    // 两边的空白各占一份, 输入框占大头, 窗格宽时到上限为止, 留在中间
     capsule(key, children)
         .items_center()
-        .grow(BAR_GROW)
-        .min_w(0.0)
-        .max_w(MAX_WIDTH)
+        .fill(Color::BLACK.alpha(BAR_SHADE))
 }
 
 /// Esc 让输入框失去焦点, 草稿保留; 其他按键交给输入框
 ///
 /// 要在输入框处理之前拦下, 否则 Esc 还会传给窗口
-fn handle_key(_: &mut MainWindow, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn handle_key(window: &mut MainWindow, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key != Key::Escape {
         return false;
     }
 
     tx.blur();
+    // 窄窗格的输入弹层也一起关上
+    if matches!(window.overlay, Some(Overlay::Composer { .. })) {
+        window.close_overlay();
+    }
 
     true
 }

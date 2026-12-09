@@ -207,6 +207,15 @@ enum Overlay {
         y: f32,
     },
 
+    /// 窄窗格里发弹幕的弹层
+    Composer {
+        /// 发弹幕按钮所在的窗格
+        pane: PaneId,
+
+        /// 发给哪个直播间, 真实房间号
+        room_id: u64,
+    },
+
     /// 选表情的弹层
     Emoticons {
         /// 表情按钮所在的窗格
@@ -214,6 +223,9 @@ enum Overlay {
 
         /// 发给哪个直播间, 真实房间号
         room_id: u64,
+
+        /// 从窄窗格的输入弹层打开, 这时挂在发弹幕按钮上
+        is_from_popover: bool,
     },
 
     /// 选择窗格布局的弹层, 不遮住窗格, 选了能直接看到变化
@@ -618,9 +630,14 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
             .flatten()
             .collect(),
         Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
-        Some(Overlay::Emoticons { pane, room_id }) => {
-            vec![emoticons::view(window, pane, room_id)]
+        Some(Overlay::Composer { pane, room_id }) => {
+            vec![composer::popover_view(window, pane, room_id)]
         }
+        Some(Overlay::Emoticons {
+            pane,
+            room_id,
+            is_from_popover,
+        }) => vec![emoticons::view(window, pane, room_id, is_from_popover)],
         Some(Overlay::Layouts { at }) => menus::layouts(window, at),
     }
 }

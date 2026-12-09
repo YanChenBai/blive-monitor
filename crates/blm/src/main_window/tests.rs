@@ -351,3 +351,36 @@ fn enter_over_a_pane_focuses_the_composer() {
     runtime.frame(0.016);
     assert!(runtime.state.composer.is_focused());
 }
+
+/// 第一个窗格里有直播, 布局换成 12 格, 窗格窄得放不下输入框
+fn runtime_with_narrow_pane() -> Runtime<MainWindow> {
+    let mut runtime = runtime_with_room();
+    sign_in(&mut runtime, 1);
+    runtime.update(|window, _| window.apply_preset(Preset::Twelve));
+    runtime.frame(0.016);
+
+    runtime
+}
+
+/// 有直播的窗格
+fn live_pane(runtime: &Runtime<MainWindow>) -> PaneId {
+    runtime.state.panes.find(|_| true).unwrap()
+}
+
+#[test]
+fn narrow_pane_offers_a_compose_button() {
+    let runtime = runtime_with_narrow_pane();
+    let button = composer::compose_button_key(live_pane(&runtime));
+    assert!(runtime.find(&button).is_some());
+}
+
+#[test]
+fn compose_button_opens_the_input_as_a_popover() {
+    let mut runtime = runtime_with_narrow_pane();
+    let pane = live_pane(&runtime);
+    runtime.click(&composer::compose_button_key(pane));
+    assert!(matches!(
+        runtime.state.overlay,
+        Some(Overlay::Composer { pane: opened, .. }) if opened == pane
+    ));
+}
