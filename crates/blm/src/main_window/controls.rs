@@ -6,7 +6,7 @@ use rune::text::measure;
 use rune::{El, Tx, row, spacer};
 
 use super::flyout::{self, Kind};
-use super::{MainWindow, composer, pane};
+use super::{MainWindow, Overlay, composer, pane};
 use crate::live::{Live, Playback};
 
 /// 窗格比这窄时不显示开播时长
@@ -96,8 +96,9 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .chain(quality_button(pane, live));
 
     let input = composer::view(window, pane, live, width);
-    // 正在输入时一直显示, 鼠标移开也不消失
-    let is_typing = window.composer.is_focused_in(pane);
+    // 正在输入, 或者开着输入框旁边的弹层时一直显示, 鼠标移开也不消失;
+    // 点表情按钮时焦点离开了输入框, 只看焦点控件会跟着隐藏
+    let is_typing = window.composer.is_focused_in(pane) || has_composer_popover(window, pane);
     let shown = if window.auto_hide.is_hidden { 0.0 } else { 1.0 };
     let on_controls = |window: &mut MainWindow, is_inside, _: &mut Tx| {
         window.auto_hide.is_on_controls = is_inside;
@@ -118,6 +119,18 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .children(input.map(|input| input.on_hover_change(on_controls)))
         .child(spacer())
         .child(capsule(key(pane, "settings"), settings).on_hover_change(on_controls))
+}
+
+/// 窗格里是否开着输入, 表情或切换账号的弹层
+fn has_composer_popover(window: &MainWindow, pane: PaneId) -> bool {
+    matches!(
+        window.overlay,
+        Some(
+            Overlay::Composer { pane: open, .. }
+                | Overlay::Emoticons { pane: open, .. }
+                | Overlay::Senders { pane: open, .. }
+        ) if open == pane
+    )
 }
 
 /// 暂停或继续
