@@ -22,7 +22,7 @@ const AVATAR: f32 = 26.0;
 /// 胶囊里按钮的数量, 不算竖线
 const BUTTONS: u8 = 8;
 
-/// 生成顶部的按钮: 左边是搜索, 调音台和账号, 右边是窗口按钮
+/// 生成右上角的按钮: 账号头像, 搜索, 调音台, 一条竖线, 然后是布局和窗口按钮
 ///
 /// 鼠标靠近顶部, 或者没有直播时显示
 pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
@@ -66,7 +66,7 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
     let is_choosing_layout = matches!(window.overlay, Some(Overlay::Layouts { at: None }));
     let is_visible = window.is_near_top || is_choosing_layout || window.panes.is_empty();
     let buttons = [
-        search, mixer, account, divider, layout, pin, minimize, maximize, close,
+        account, search, mixer, divider, layout, pin, minimize, maximize, close,
     ];
     let buttons = capsule("caption/buttons", buttons)
         .opacity(if is_visible { 1.0 } else { 0.0 })
@@ -77,14 +77,15 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .key("caption")
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(REVEAL_HEIGHT)
-        .justify_center()
+        .justify_end()
         .items_start()
         .pt(MARGIN)
+        .pr(MARGIN)
         .on_hover_change(|window: &mut MainWindow, is_inside, _| window.is_near_top = is_inside)
         .child(buttons)
 }
 
-/// 胶囊在页面里的左右边缘, 胶囊水平居中
+/// 胶囊在页面里的左右边缘, 胶囊靠右
 ///
 /// 窗格顶部的名字要给它让出位置
 pub(super) fn span(page_width: f32) -> (f32, f32) {
@@ -94,9 +95,9 @@ pub(super) fn span(page_width: f32) -> (f32, f32) {
         + DIVIDER_WIDTH
         + buttons * theme::CAPSULE_GAP
         + theme::CAPSULE_PADDING * 2.0;
-    let left = (page_width - width) / 2.0;
+    let right = page_width - MARGIN;
 
-    (left, left + width)
+    (right - width, right)
 }
 
 /// 默认账号的头像, 没有登录时是人形图标

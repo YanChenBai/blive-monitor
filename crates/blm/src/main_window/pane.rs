@@ -294,14 +294,14 @@ mod tests {
     #[test]
     fn pane_under_the_caption_gives_way_from_its_left_edge() {
         let (left, _) = caption::span(1600.0);
-        assert_eq!(covered_by_caption(top(600.0), 1600.0), 1000.0 - left);
+        assert_eq!(covered_by_caption(top(1200.0), 1600.0), 1600.0 - left);
     }
 
     #[test]
     fn pane_below_the_first_row_is_not_covered() {
         let frame = Frame {
             y: 300.0,
-            ..top(600.0)
+            ..top(1200.0)
         };
         assert_eq!(covered_by_caption(frame, 1600.0), 0.0);
     }
