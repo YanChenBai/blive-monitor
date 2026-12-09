@@ -4,6 +4,9 @@ use crate::client::{Client, LIVE_API};
 use crate::error::ApiError;
 use crate::response::image_url;
 
+/// 文字表情标识的开头
+const TEXT_PREFIX: &str = "emoji_";
+
 /// 一组表情
 #[derive(Clone, Deserialize)]
 pub struct EmoticonPackage {
@@ -40,6 +43,16 @@ pub struct Emoticon {
     pub is_available: bool,
 }
 
+impl Emoticon {
+    /// 是不是文字表情: 发送时把名字 (例如 `[dog]`) 写进弹幕文字, B 站显示时换成图片
+    ///
+    /// 文字表情的标识以 `emoji_` 开头; 其他的是图片表情, 要单独作为一条表情弹幕发送
+    #[must_use]
+    pub fn is_text(&self) -> bool {
+        self.id.starts_with(TEXT_PREFIX)
+    }
+}
+
 /// 表情接口 `data` 的内容
 #[derive(Deserialize)]
 pub(crate) struct EmoticonResponse {
@@ -70,4 +83,29 @@ impl Client {
 /// 1 表示当前账号可以使用
 fn is_available<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     Ok(u8::deserialize(deserializer)? == 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 标识为 `id` 的表情
+    fn emoticon(id: &str) -> Emoticon {
+        Emoticon {
+            id: id.to_owned(),
+            name: "[dog]".to_owned(),
+            image_url: String::new(),
+            is_available: true,
+        }
+    }
+
+    #[test]
+    fn emoji_is_sent_as_text() {
+        assert!(emoticon("emoji_208").is_text());
+    }
+
+    #[test]
+    fn sticker_is_sent_as_an_image() {
+        assert!(!emoticon("official_109").is_text());
+    }
 }
