@@ -12,6 +12,7 @@ mod emoticon;
 mod error;
 mod event;
 mod packet;
+mod picture;
 mod response;
 mod room;
 mod sending;

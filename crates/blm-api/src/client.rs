@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use reqwest::header::{ACCEPT, COOKIE, HeaderValue, REFERER as REFERER_HEADER};
 use reqwest::redirect::Policy;
-use reqwest::{Method, RequestBuilder};
+use reqwest::{Method, RequestBuilder, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{Mutex, OnceCell};
@@ -100,6 +100,11 @@ impl Client {
             Some(cookie) => request.header(COOKIE, cookie),
             None => request,
         }
+    }
+
+    /// 创建不带登录信息的请求，用于图片等其他域名。
+    pub(crate) fn anonymous(&self, url: Url) -> RequestBuilder {
+        self.shared.http.get(url).header(REFERER_HEADER, REFERER)
     }
 
     pub(crate) async fn get<T: DeserializeOwned>(
