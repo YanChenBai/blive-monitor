@@ -15,20 +15,22 @@ const BUTTON: f32 = 40.0;
 /// 鼠标移出后等这么久才收起
 const LEAVE_DELAY: Duration = Duration::from_millis(300);
 
-/// 箭头的宽高
-const ARROW: (f32, f32) = (20.0, 52.0);
+/// 箭头的宽高, 右边是半个椭圆
+const ARROW: (f32, f32) = (24.0, 72.0);
 
 /// 箭头图标的边长
-const ARROW_ICON: f32 = 14.0;
+const ARROW_ICON: f32 = 18.0;
 
-/// 箭头背景的不透明度
-const ARROW_OPACITY: f32 = 0.9;
+/// 箭头背景的不透明度, 透出后面的画面
+///
+/// 用深灰而不是黑色, 画面两侧是黑边时也看得见
+const ARROW_OPACITY: f32 = 0.7;
 
-/// 鼠标离左边缘这么近时箭头开始露出
-const REVEAL_START: f32 = 96.0;
+/// 悬停时箭头背景的不透明度
+const ARROW_HOVER_OPACITY: f32 = 0.95;
 
-/// 鼠标离左边缘这么近时箭头完全露出
-const REVEAL_END: f32 = 24.0;
+/// 鼠标离左边缘这么近时弹出箭头
+const REACH: f32 = 48.0;
 
 /// 箭头中心和窗口上下边缘至少保留的距离
 const ARROW_MARGIN: f32 = 34.0;
@@ -39,21 +41,11 @@ pub(super) struct Rail {
     /// 是否展开浮在画面上, 固定显示时不使用
     is_open: bool,
 
-    /// 到这个时间收起, 鼠标在功能栏上时为空
+    /// 到这个时间收起, 鼠标在功能栏的宽度以内时为空
     closes_at: Option<f64>,
 
-    /// 左边缘的箭头, 鼠标离得远时为空
-    arrow: Option<Arrow>,
-}
-
-/// 从左边缘探出的箭头
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Arrow {
-    /// 露出的比例, 从 0 到 1
-    reveal: f32,
-
-    /// 中心的纵向位置
-    y: f32,
+    /// 左边缘箭头中心的纵向位置, 鼠标离得远时为空
+    arrow: Option<f32>,
 }
 
 impl Rail {
@@ -62,9 +54,10 @@ impl Rail {
         *self = Self::default();
     }
 
-    /// 鼠标离开窗口时收回箭头
-    pub(super) fn hide_arrow(&mut self) {
+    /// 鼠标离开窗口时收回箭头, 展开的功能栏稍后收起
+    pub(super) fn leave_window(&mut self, tx: &mut Tx) {
         self.arrow = None;
+        self.close_later(tx);
     }
 
     /// 到时间时收起, 收起了返回 `true`
@@ -111,10 +104,22 @@ impl MainWindow {
         self.rail.is_open && !self.is_rail_pinned()
     }
 
-    /// 鼠标在窗格页上移动时更新箭头, 功能栏展开时准备收起
+    /// 鼠标在窗格页上移动时更新箭头, 移出功能栏的宽度后准备收起
     pub(super) fn track_pointer(&mut self, event: PointerEvent, tx: &mut Tx) {
-        // 功能栏滑出来之前鼠标就移走时, 它不会收到离开的通知, 所以在这里也要处理
-        self.rail.close_later(tx);
+        // 按位置判断而不用功能栏自己的离开通知: 它滑出来的过程中,
+        // 鼠标没动也会先收到在上面, 再收到不在上面
+        if event.window_x < WIDTH {
+            self.rail.closes_at = None;
+        } else {
+            self.rail.close_later(tx);
+        }
+
+        // 按住箭头时手抖一下, 不能把它收起, 否则这次点击就丢了
+        let is_pressing_arrow = event.pressing && event.window_x < ARROW.0;
+        if is_pressing_arrow && self.rail.arrow.is_some() {
+            tx.live_only();
+            return;
+        }
 
         let arrow = self.arrow_at(event.window_x, event.window_y, event.pressing);
         if arrow == self.rail.arrow {
@@ -126,23 +131,19 @@ impl MainWindow {
         self.rail.arrow = arrow;
     }
 
-    /// 鼠标在这个位置时的箭头
+    /// 鼠标在这个位置时箭头中心的纵向位置
     ///
-    /// 按住鼠标, 打开弹层, 或者在窗格的控制条上时没有
-    fn arrow_at(&self, x: f32, y: f32, is_pressing: bool) -> Option<Arrow> {
+    /// 按住鼠标, 打开弹层, 或者在窗格的控制条上时没有箭头
+    fn arrow_at(&self, x: f32, y: f32, is_pressing: bool) -> Option<f32> {
         let is_busy = is_pressing || self.overlay.is_some() || self.gesture.is_some();
         let has_rail = self.is_rail_pinned() || self.rail.is_open;
-        if is_busy || has_rail || x >= REVEAL_START || self.is_on_controls(x, y) {
+        if is_busy || has_rail || x >= REACH || self.is_on_controls(x, y) {
             return None;
         }
 
-        let reveal = (REVEAL_START - x) / (REVEAL_START - REVEAL_END);
         let lowest = (self.size.1 - ARROW_MARGIN).max(ARROW_MARGIN);
 
-        Some(Arrow {
-            reveal: reveal.clamp(0.0, 1.0),
-            y: y.clamp(ARROW_MARGIN, lowest),
-        })
+        Some(y.clamp(ARROW_MARGIN, lowest))
     }
 
     /// 这个位置是不是某个直播的控制条
@@ -186,11 +187,10 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
             .transition(Transition::offset(-WIDTH, 0.0))
             .transition_motion(theme::ENTER, theme::EXIT)
             .window_drag()
-            .on_hover_change(|window: &mut MainWindow, is_inside, tx| {
+            // 只用进入的通知, 离开由窗格页按位置判断
+            .on_hover_change(|window: &mut MainWindow, is_inside, _| {
                 if is_inside {
                     window.rail.closes_at = None;
-                } else {
-                    window.rail.close_later(tx);
                 }
             })
             .children([search, spacer(), mixer]),
@@ -204,7 +204,7 @@ fn button(key: &str, glyph: &'static Icon, label: &str) -> El {
 
 /// 生成左边缘的箭头, 鼠标离得远时返回 `None`
 pub(super) fn arrow_view(window: &MainWindow) -> Option<El> {
-    let arrow = window.rail.arrow?;
+    let y = window.rail.arrow?;
     let (width, height) = ARROW;
 
     Some(
@@ -214,18 +214,17 @@ pub(super) fn arrow_view(window: &MainWindow) -> Option<El> {
             .label("展开功能栏")
             .focusable(true)
             .press_on_return()
-            .absolute((arrow.reveal - 1.0) * width, arrow.y - height / 2.0)
+            .absolute(0.0, y - height / 2.0)
             .size(width, height)
-            // 直接跟着鼠标, 不做动画
+            // 上下直接跟着鼠标, 只有出现和消失时滑动
             .frame_motion(Anim::INSTANT)
             .center()
-            .corners([0.0, theme::RADIUS_MODAL, theme::RADIUS_MODAL, 0.0])
-            .fill(theme::BACKGROUND.alpha(ARROW_OPACITY))
-            .border(1.0, theme::BORDER)
-            .hover_fill(theme::HIGHLIGHT)
+            .corners([0.0, width, width, 0.0])
+            .fill(theme::HIGHLIGHT.alpha(ARROW_OPACITY))
+            .hover_fill(theme::HIGHLIGHT.alpha(ARROW_HOVER_OPACITY))
             .hover_motion(theme::HOVER, theme::HOVER)
             .cursor(Cursor::Pointer)
-            .transition(Transition::opacity())
+            .transition(Transition::offset(-width, 0.0))
             .transition_motion(theme::HOVER, theme::HOVER)
             .on_press(|window: &mut MainWindow| window.rail.open())
             .child(icon(&icons::CHEVRON_RIGHT, ARROW_ICON).color(theme::FOREGROUND)),

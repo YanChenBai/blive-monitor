@@ -5,11 +5,11 @@ use rune::{Cursor, Drag, El, Phase, Tx, el};
 use super::MainWindow;
 use super::rearrange::Gesture;
 
-/// 可以按住的宽度, 比看得见的缝宽
-const THICKNESS: f32 = 8.0;
+/// 可以按住的宽度, 比看得见的缝宽, 方便按中
+const THICKNESS: f32 = 6.0;
 
 /// 悬停和拖动时显示的细线
-const LINE: f32 = 2.0;
+const LINE: f32 = 1.0;
 
 /// 细线的不透明度
 const LINE_OPACITY: f32 = 0.7;

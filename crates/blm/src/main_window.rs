@@ -38,7 +38,7 @@ const INITIAL_SIZE: (f32, f32) = (1280.0, 720.0);
 const TITLEBAR_HEIGHT: f32 = 32.0;
 
 /// 相邻窗格之间的缝
-const PANE_GAP: f32 = 2.0;
+const PANE_GAP: f32 = 1.0;
 
 /// 提示显示多久
 const NOTICE_DURATION: Duration = Duration::from_secs(4);
@@ -508,9 +508,9 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .on_layout(|window: &mut MainWindow, [_, _, width, height]| {
             window.size = (width, height);
         })
-        .on_hover_change(|window: &mut MainWindow, is_inside, _| {
+        .on_hover_change(|window: &mut MainWindow, is_inside, tx| {
             if !is_inside {
-                window.rail.hide_arrow();
+                window.rail.leave_window(tx);
             }
         })
         .child(page)

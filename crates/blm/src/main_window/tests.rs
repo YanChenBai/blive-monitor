@@ -150,8 +150,10 @@ fn hover(runtime: &mut Runtime<MainWindow>, x: f32, y: f32) {
     runtime.frame(0.016);
 }
 
-/// 点一下并刷新界面
+/// 等动画结束后点一下, 并刷新界面
 fn click(runtime: &mut Runtime<MainWindow>, x: f32, y: f32) {
+    runtime.settle_all();
+    runtime.frame(0.016);
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.016);
@@ -177,7 +179,7 @@ fn arrow_appears_only_near_the_left_edge() {
     let mut runtime = runtime_with_live();
     hover(&mut runtime, 300.0, 200.0);
     assert!(runtime.find("rail-arrow").is_none());
-    hover(&mut runtime, 40.0, 200.0);
+    hover(&mut runtime, 30.0, 200.0);
     assert!(runtime.find("rail-arrow").is_some());
 }
 
@@ -202,6 +204,33 @@ fn rail_opens_from_the_arrow_and_closes_after_leaving() {
     assert!(runtime.state.is_rail_floating());
     runtime.update_if(|window, tx| window.poll(tx.clock() + 1.0, tx));
     assert!(!runtime.state.is_rail_floating());
+}
+
+/// 点了箭头以后鼠标停在功能栏的位置, 它滑出来后不会自己收起, 仍然可以点搜索
+#[test]
+fn rail_stays_open_while_the_pointer_rests_on_it() {
+    let mut runtime = runtime_with_live();
+    hover(&mut runtime, 10.0, 200.0);
+    click(&mut runtime, 10.0, 200.0);
+    // 功能栏还在滑出来时, 鼠标轻微移动, 这时下面还是窗格
+    hover(&mut runtime, 12.0, 200.0);
+    runtime.update_if(|window, tx| window.poll(tx.clock() + 1.0, tx));
+    runtime.click("rail/search");
+    assert_eq!(runtime.state.overlay, Some(Overlay::Search));
+}
+
+/// 按住箭头时鼠标轻微移动, 松手后仍然展开
+#[test]
+fn arrow_click_survives_a_small_move() {
+    let mut runtime = runtime_with_live();
+    hover(&mut runtime, 10.0, 200.0);
+    runtime.settle_all();
+    runtime.frame(0.016);
+    runtime.pointer_down(10.0, 200.0);
+    hover(&mut runtime, 12.0, 202.0);
+    runtime.pointer_up(12.0, 202.0);
+    runtime.frame(0.016);
+    assert!(runtime.state.is_rail_floating());
 }
 
 /// 移开后很快又移回来, 功能栏不收起

@@ -1,5 +1,5 @@
 use blm_ui::{icon_button, icons, selected, theme};
-use rune::{El, Icon, Tx, row};
+use rune::{Color, El, Icon, Tx, row};
 
 use super::{MainWindow, Overlay, TITLEBAR_HEIGHT};
 
@@ -11,6 +11,12 @@ const BUTTON_WIDTH: f32 = 44.0;
 
 /// 按钮的数量
 const BUTTON_COUNT: f32 = 5.0;
+
+/// 按钮后面渐变最深处的不透明度, 画面很亮时按钮也看得清
+const SHADE: f32 = 0.6;
+
+/// 渐变比按钮多出的高度, 让下边缘过渡得柔和
+const SHADE_EXTRA: f32 = 16.0;
 
 /// 窗口按钮占用的宽度, 右上角窗格的名字要让开
 pub(super) const WIDTH: f32 = BUTTON_WIDTH * BUTTON_COUNT;
@@ -45,6 +51,11 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
     let buttons = row()
         .key("caption/buttons")
         .pin(None, Some(0.0), Some(0.0), None)
+        .items_start()
+        .pb(SHADE_EXTRA)
+        .pl(SHADE_EXTRA)
+        .gradient(Color::BLACK.alpha(SHADE), Color::TRANSPARENT)
+        .corners([0.0, 0.0, 0.0, SHADE_EXTRA * 2.0])
         .opacity(if is_visible { 1.0 } else { 0.0 })
         .opacity_motion(theme::ENTER)
         .children([layout, pin, minimize, maximize, close]);
