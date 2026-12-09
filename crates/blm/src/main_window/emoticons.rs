@@ -3,28 +3,37 @@
 use blm_api::{ApiError, Emoticon, EmoticonPackage, Message as Danmaku};
 use blm_layout::PaneId;
 use blm_ui::{disabled, popover, pressable, selected, theme};
-use rune::{Align, El, ScrollSpec, Side, SurfaceFit, col, el, row, text};
+use rune::{Align, El, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
 
 use super::{MainWindow, Overlay, composer, pane};
 use crate::background::Message;
 
-/// 每个表情格子的边长
-const CELL: f32 = 44.0;
-
-/// 表情图片的边长, 四周留出悬停底色
-const PICTURE: f32 = 36.0;
-
-/// 每行多少个表情
-const PER_ROW: u8 = 7;
+/// 弹层内容的宽度, 格子的大小按列数分
+const WIDTH: f32 = 336.0;
 
 /// 表情区域的高度, 更多时滚动
-const GRID_HEIGHT: f32 = CELL * 5.0;
+const GRID_HEIGHT: f32 = 230.0;
 
-/// 弹层内容的宽度
-const WIDTH: f32 = CELL * PER_ROW as f32;
+/// 图片和格子边缘的距离, 留出悬停的底色
+const CELL_PADDING: f32 = 4.0;
+
+/// 文字表情小, 每行放得多
+const TEXT_COLUMNS: u8 = 8;
+
+/// 通用表情是宽的文字贴图, 每行少放几个才看得清
+const OFFICIAL_COLUMNS: u8 = 4;
+
+/// 其他表情包每行的个数
+const COLUMNS: u8 = 6;
+
+/// 通用表情标识的开头
+const OFFICIAL_PREFIX: &str = "official_";
 
 /// 表情包标签的高度
 const TAB_HEIGHT: f32 = 28.0;
+
+/// 标签四周留给阴影的空间
+const TAB_SHADOW_ROOM: f32 = 6.0;
 
 impl MainWindow {
     /// 打开窗格的表情弹层, 还没有表情时开始查询
@@ -50,7 +59,7 @@ impl MainWindow {
         &mut self,
         room_id: u64,
         result: Result<Vec<EmoticonPackage>, ApiError>,
-        tx: &mut rune::Tx,
+        tx: &mut Tx,
     ) {
         self.composer.emoticon_requests.remove(&room_id);
 
@@ -71,10 +80,23 @@ impl MainWindow {
         self.composer.emoticons.insert(room_id, packages);
     }
 
-    /// 发送表情并关闭弹层
-    fn send_emoticon(&mut self, room_id: u64, id: String) {
+    /// 选了一个表情
+    ///
+    /// 文字表情写进输入框, 弹层不关, 可以接着选; 图片表情直接发送并关闭弹层
+    fn pick_emoticon(&mut self, pane: PaneId, room_id: u64, emoticon: &Emoticon, tx: &mut Tx) {
+        if emoticon.is_text() {
+            self.composer.insert(room_id, &emoticon.name);
+            tx.focus(composer::input_key(pane), false);
+            return;
+        }
+
         self.close_overlay();
-        self.send_danmaku(room_id, Danmaku::Emoticon { id });
+        self.send_danmaku(
+            room_id,
+            Danmaku::Emoticon {
+                id: emoticon.id.clone(),
+            },
+        );
     }
 
     /// 在后台查询表情, 正在查时什么也不做
@@ -129,7 +151,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popo
         Some(current) => col()
             .gap(8.0)
             .child(tabs(&packages, current.id))
-            .child(grid(window, room_id, current)),
+            .child(grid(window, pane, room_id, current)),
         None if is_loaded => hint("这个直播间没有可用的表情"),
         None => hint("正在加载表情…"),
     };
@@ -150,6 +172,21 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popo
         MainWindow::close_overlay,
     )
     .hover_group_shared(pane::hover_group(pane))
+}
+
+/// 表情包每行放几个: 文字表情 8 个, 通用表情 4 个, 其他 6 个
+fn columns(package: &EmoticonPackage) -> u8 {
+    let Some(first) = package.emoticons.first() else {
+        return COLUMNS;
+    };
+
+    if first.is_text() {
+        TEXT_COLUMNS
+    } else if first.id.starts_with(OFFICIAL_PREFIX) {
+        OFFICIAL_COLUMNS
+    } else {
+        COLUMNS
+    }
 }
 
 /// 选中的表情包, 没选过或者选的不在了时用第一个
@@ -187,20 +224,25 @@ fn tabs(packages: &[&EmoticonPackage], current: u64) -> El {
         .key("emoticons/tabs")
         .w(WIDTH)
         .gap(4.0)
+        // 滚动区域会裁掉超出的部分, 留出选中标签阴影的位置
+        .padding(TAB_SHADOW_ROOM)
         .scroll_x()
         .children(tabs)
 }
 
 /// 选中的表情包里的表情, 高度固定, 换标签时弹层不跳
-fn grid(window: &MainWindow, room_id: u64, package: &EmoticonPackage) -> El {
+fn grid(window: &MainWindow, pane: PaneId, room_id: u64, package: &EmoticonPackage) -> El {
+    let columns = columns(package);
+    let cell_size = WIDTH / f32::from(columns);
+
     let rows = package
         .emoticons
-        .chunks(usize::from(PER_ROW))
+        .chunks(usize::from(columns))
         .map(|emoticons| {
             row().children(
                 emoticons
                     .iter()
-                    .map(|emoticon| cell(window, room_id, emoticon)),
+                    .map(|emoticon| cell(window, pane, room_id, emoticon, cell_size)),
             )
         });
 
@@ -212,9 +254,10 @@ fn grid(window: &MainWindow, room_id: u64, package: &EmoticonPackage) -> El {
         .children(rows)
 }
 
-/// 一个表情, 点一下发送; 当前账号不能用的变暗
-fn cell(window: &MainWindow, room_id: u64, emoticon: &Emoticon) -> El {
-    let picture = el().size(PICTURE, PICTURE).a11y_hidden();
+/// 一个表情: 文字表情点了写进输入框, 图片表情点了直接发送; 当前账号不能用的变暗
+fn cell(window: &MainWindow, pane: PaneId, room_id: u64, emoticon: &Emoticon, size: f32) -> El {
+    let picture_size = size - CELL_PADDING * 2.0;
+    let picture = el().size(picture_size, picture_size).a11y_hidden();
     let picture = match window
         .pictures
         .as_ref()
@@ -224,19 +267,21 @@ fn cell(window: &MainWindow, room_id: u64, emoticon: &Emoticon) -> El {
         None => picture.radius(theme::RADIUS).fill(theme::HOVER_FILL),
     };
 
-    let id = emoticon.id.clone();
+    let picked = emoticon.clone();
     let help = if emoticon.is_available {
         emoticon.name.clone()
     } else {
         format!("{} (暂时不能使用)", emoticon.name)
     };
     let cell = pressable(row(), format!("emoticons/{}", emoticon.id), &emoticon.name)
-        .size(CELL, CELL)
+        .size(size, size)
         .center()
         .radius(theme::RADIUS)
         .hover_fill(theme::HOVER_FILL)
         .help(help)
-        .on_press(move |window: &mut MainWindow| window.send_emoticon(room_id, id.clone()))
+        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+            window.pick_emoticon(pane, room_id, &picked, tx);
+        })
         .child(picture);
 
     disabled(cell, !emoticon.is_available)
@@ -247,7 +292,7 @@ fn hint(message: &str) -> El {
     row()
         .key("emoticons/hint")
         .w(WIDTH)
-        .h(CELL * 2.0)
+        .h(GRID_HEIGHT / 2.0)
         .center()
         .child(text(message).font(theme::TEXT).color(theme::MUTED))
 }
@@ -263,6 +308,34 @@ mod tests {
             name: format!("表情包{id}"),
             emoticons: Vec::new(),
         }
+    }
+
+    /// 只有一个标识为 `id` 的表情的表情包
+    fn package_with(id: &str) -> EmoticonPackage {
+        EmoticonPackage {
+            emoticons: vec![Emoticon {
+                id: id.to_owned(),
+                name: String::new(),
+                image_url: String::new(),
+                is_available: true,
+            }],
+            ..package(1)
+        }
+    }
+
+    #[test]
+    fn text_emoji_use_eight_columns() {
+        assert_eq!(columns(&package_with("emoji_1")), 8);
+    }
+
+    #[test]
+    fn official_stickers_use_four_columns() {
+        assert_eq!(columns(&package_with("official_1")), 4);
+    }
+
+    #[test]
+    fn other_stickers_use_six_columns() {
+        assert_eq!(columns(&package_with("room_1_2")), 6);
     }
 
     #[test]

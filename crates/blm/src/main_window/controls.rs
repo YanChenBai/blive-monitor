@@ -58,10 +58,16 @@ impl AutoHide {
 
     /// 到时间就隐藏, 隐藏了返回 `true`
     ///
-    /// `can_hide` 为假时说明有面板, 输入框或弹层开着, 不隐藏
+    /// `can_hide` 为假时说明有面板, 输入框或弹层开着, 不隐藏, 并且算作在操作:
+    /// 关掉弹层后重新计时, 不会因为弹层开着时已经到时间而马上隐藏
     pub(super) fn poll(&mut self, seconds: f64, can_hide: bool) -> bool {
+        if !can_hide {
+            self.moved_at = seconds;
+            return false;
+        }
+
         let is_due = seconds >= self.moved_at + HIDE_DELAY;
-        if self.is_hidden || self.is_on_controls || !can_hide || !is_due {
+        if self.is_hidden || self.is_on_controls || !is_due {
             return false;
         }
 
@@ -258,6 +264,14 @@ mod tests {
     fn controls_stay_while_something_is_open() {
         let mut auto_hide = AutoHide::default();
         assert!(!auto_hide.poll(HIDE_DELAY, false));
+    }
+
+    /// 弹层开了很久, 关掉以后从头计时
+    #[test]
+    fn controls_wait_again_after_a_popover_closes() {
+        let mut auto_hide = AutoHide::default();
+        auto_hide.poll(HIDE_DELAY * 4.0, false);
+        assert!(!auto_hide.poll(HIDE_DELAY * 4.0 + 1.0, true));
     }
 
     #[test]

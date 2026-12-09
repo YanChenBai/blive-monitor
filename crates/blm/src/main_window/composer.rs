@@ -89,6 +89,11 @@ impl Composer {
         self.drafts.get(&room_id).map(|draft| draft.text.as_str())
     }
 
+    /// 在直播间草稿的光标处插入文字
+    pub(super) fn insert(&mut self, room_id: u64, text: &str) {
+        self.drafts.entry(room_id).or_default().insert(text);
+    }
+
     /// 直播间正在发送
     pub(super) fn is_sending(&self, room_id: u64) -> bool {
         self.sending.contains_key(&room_id)
@@ -262,7 +267,7 @@ fn can_send(text: &str, limit: usize) -> bool {
 }
 
 /// 窗格里输入框的标识
-fn input_key(pane: PaneId) -> String {
+pub(super) fn input_key(pane: PaneId) -> String {
     format!("composer/{pane:?}/input")
 }
 

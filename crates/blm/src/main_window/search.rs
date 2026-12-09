@@ -9,6 +9,9 @@ use super::MainWindow;
 /// 搜索框的宽度
 const WIDTH: f32 = 560.0;
 
+/// 列表上下留给选中行阴影的空间
+const SHADOW_ROOM: f32 = 4.0;
+
 /// 结果列表的最大高度, 超过时滚动
 const LIST_MAX_HEIGHT: f32 = 400.0;
 
@@ -178,6 +181,8 @@ pub(super) fn view(window: &MainWindow) -> [El; 2] {
             .key("search/list")
             .w_full()
             .max_h(LIST_MAX_HEIGHT)
+            // 滚动区域会裁掉超出的部分, 留出选中行阴影的位置
+            .py(SHADOW_ROOM)
             .scroll(ScrollSpec::default())
             .gap(2.0)
             .children(rows)
