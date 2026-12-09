@@ -58,6 +58,19 @@ fn enter_plays_the_selected_result() {
     assert_eq!(runtime.state.overlay, None);
 }
 
+/// 打开搜索框时输入框自动获得焦点, 方向键直接切换结果
+#[test]
+fn down_arrow_selects_the_next_result() {
+    let mut runtime = runtime();
+    runtime.state.library.insert(room(1, "甲"));
+    runtime.state.library.insert(room(2, "乙"));
+    runtime.update(|window, _| window.open_search(Purpose::Add(None)));
+    runtime.settle_all();
+    runtime.frame(0.016);
+    press(&mut runtime, Key::Down);
+    assert_eq!(runtime.state.search.selected(), 1);
+}
+
 #[test]
 fn right_click_opens_the_menu_of_that_pane() {
     let mut runtime = runtime();

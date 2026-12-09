@@ -74,7 +74,7 @@ impl Search {
     }
 
     /// 当前选中第几个结果, 文字改变后回到第一个
-    fn selected(&self) -> usize {
+    pub(super) fn selected(&self) -> usize {
         if self.selected_for == self.edit.text {
             self.selected
         } else {
@@ -126,6 +126,8 @@ fn submit(window: &mut MainWindow, index: usize, tx: &mut Tx) {
 }
 
 /// 用上下方向键选择, 其他按键交给输入框
+///
+/// 要在输入框处理之前拦下, 否则方向键只会移动光标
 fn handle_key(window: &mut MainWindow, event: &KeyEvent, tx: &mut Tx) -> bool {
     let count = entries(window).len();
     let selected = window.search.selected();
@@ -156,7 +158,7 @@ pub(super) fn view(window: &MainWindow) -> [El; 2] {
     .px(16.0)
     .autofocus()
     .on_edit(|window: &mut MainWindow| &mut window.search.edit)
-    .on_key(handle_key)
+    .on_input_key(handle_key)
     .on_submit(|window: &mut MainWindow, tx| {
         let selected = window.search.selected();
         submit(window, selected, tx);
