@@ -100,6 +100,18 @@ fn emoticon_response_preserves_availability() {
     assert!(!response.data[0].emoticons[1].is_available);
 }
 
+#[test]
+fn emoticon_package_keeps_recently_used_emoticons() {
+    let response: EmoticonResponse = decode(&fixture("emoticons")).unwrap();
+    assert_eq!(response.data[0].recently_used[0].id, "test_2");
+}
+
+#[test]
+fn null_emoticon_lists_are_empty() {
+    let response: EmoticonResponse = decode(&fixture("emoticons")).unwrap();
+    assert!(response.data[1].recently_used.is_empty());
+}
+
 /// 封面地址和别处的图片一样可能是 http, 统一换成 https
 #[test]
 fn emoticon_package_cover_uses_https() {

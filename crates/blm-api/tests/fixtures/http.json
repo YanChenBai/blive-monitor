@@ -177,7 +177,21 @@
               "url": "",
               "perm": 0
             }
+          ],
+          "recently_used_emoticons": [
+            {
+              "emoticon_unique": "test_2",
+              "emoji": "锁",
+              "url": "",
+              "perm": 0
+            }
           ]
+        },
+        {
+          "pkg_id": 2,
+          "pkg_name": "空",
+          "emoticons": null,
+          "recently_used_emoticons": null
         }
       ]
     }

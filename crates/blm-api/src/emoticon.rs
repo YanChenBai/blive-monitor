@@ -19,8 +19,16 @@ pub struct EmoticonPackage {
     pub name: String,
 
     /// 包里的表情
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub emoticons: Vec<Emoticon>,
+
+    /// 当前账号最近在这个包里用过的表情, 最近的在前
+    #[serde(
+        rename = "recently_used_emoticons",
+        default,
+        deserialize_with = "null_as_empty"
+    )]
+    pub recently_used: Vec<Emoticon>,
 
     /// 表情包的封面图片, 用作标签; 没有时为空
     #[serde(rename = "current_cover", default, deserialize_with = "image_url")]
@@ -82,6 +90,11 @@ impl Client {
 
         Ok(response.data)
     }
+}
+
+/// 没有内容时 B 站可能写成 `null`
+fn null_as_empty<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Emoticon>, D::Error> {
+    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// 1 表示当前账号可以使用
