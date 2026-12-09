@@ -21,6 +21,10 @@ pub struct EmoticonPackage {
     /// 包里的表情
     #[serde(default)]
     pub emoticons: Vec<Emoticon>,
+
+    /// 表情包的封面图片, 用作标签; 没有时为空
+    #[serde(rename = "current_cover", default, deserialize_with = "image_url")]
+    pub cover_url: String,
 }
 
 /// 一个表情

@@ -100,6 +100,13 @@ fn emoticon_response_preserves_availability() {
     assert!(!response.data[0].emoticons[1].is_available);
 }
 
+/// 封面地址和别处的图片一样可能是 http, 统一换成 https
+#[test]
+fn emoticon_package_cover_uses_https() {
+    let response: EmoticonResponse = decode(&fixture("emoticons")).unwrap();
+    assert_eq!(response.data[0].cover_url, "https://example.invalid/cover");
+}
+
 #[test]
 fn limit_uses_account_room_configuration() {
     let limit: DanmakuLimit = decode(&fixture("limit")).unwrap();

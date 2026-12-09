@@ -163,6 +163,7 @@
         {
           "pkg_id": 1,
           "pkg_name": "默认",
+          "current_cover": "http://example.invalid/cover",
           "emoticons": [
             {
               "emoticon_unique": "test_1",
