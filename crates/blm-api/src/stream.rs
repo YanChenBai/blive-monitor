@@ -34,10 +34,17 @@ pub struct Streams {
     ///
     /// 播放时要带上 [`USER_AGENT`](crate::USER_AGENT) 和 [`REFERER`](crate::REFERER)。
     pub urls: Vec<String>,
+
+    /// 开播时间，Unix 秒。没有开播时为 `None`。
+    pub started_at: Option<u64>,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct PlayResponse {
+    /// 没有开播时是 0 或负数。
+    #[serde(default)]
+    live_time: i64,
+
     playurl_info: Option<PlayInfo>,
 }
 
@@ -93,11 +100,13 @@ struct Host {
 
 impl PlayResponse {
     pub(crate) fn into_streams(self) -> Streams {
+        let started_at = u64::try_from(self.live_time).ok().filter(|&time| time > 0);
         let Some(info) = self.playurl_info else {
             return Streams {
                 current: Quality(0),
                 options: Vec::new(),
                 urls: Vec::new(),
+                started_at,
             };
         };
 
@@ -150,6 +159,7 @@ impl PlayResponse {
             current: Quality(current),
             options,
             urls,
+            started_at,
         }
     }
 }

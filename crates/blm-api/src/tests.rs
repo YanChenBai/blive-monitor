@@ -75,6 +75,17 @@ fn streams_prefer_flv_and_expose_supported_qualities() {
 }
 
 #[test]
+fn stream_start_time_is_missing_when_not_positive() {
+    let started_at = [1_700_000_000, 0, -62_170_012_800_i64].map(|time| {
+        let json = serde_json::json!({ "live_time": time, "playurl_info": null });
+        let response: PlayResponse = serde_json::from_value(json).unwrap();
+
+        response.into_streams().started_at
+    });
+    assert_eq!(started_at, [Some(1_700_000_000), None, None]);
+}
+
+#[test]
 fn offline_stream_response_has_no_urls() {
     let response: PlayResponse = decode(&fixture("offline")).unwrap();
     assert!(response.into_streams().urls.is_empty());
