@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use blm_api::Quality;
 use blm_layout::PaneId;
-use blm_ui::{ButtonKind, Slider, button, menu_panel, selected, surface, theme};
-use rune::{Align, Cursor, El, Side, col, row, text};
+use blm_ui::{Slider, disabled, menu_panel, pressable, selected, surface, theme};
+use rune::{Align, Cursor, El, Side, Tx, col, el, row, text};
 
 use super::{MainWindow, pane};
 use crate::live::{DANMAKU_FONT_SIZE, DANMAKU_ROWS, DanmakuSettings, Live};
@@ -13,6 +13,24 @@ const GAP: f32 = 4.0;
 
 /// 竖向滑条的长度
 const SLIDER_LENGTH: f32 = 96.0;
+
+/// 弹幕设置里横向滑条的长度
+const DANMAKU_SLIDER_LENGTH: f32 = 150.0;
+
+/// 弹幕设置里名字占的宽度, 让各行的滑条对齐
+const DANMAKU_LABEL_WIDTH: f32 = 32.0;
+
+/// 弹幕设置里数字占的宽度
+const DANMAKU_VALUE_WIDTH: f32 = 24.0;
+
+/// 弹幕设置每一行的高度
+const DANMAKU_ROW_HEIGHT: f32 = 36.0;
+
+/// 弹幕设置左右的留白
+const DANMAKU_PADDING: f32 = 14.0;
+
+/// 用于全部窗格按钮的高度
+const APPLY_HEIGHT: f32 = 32.0;
 
 /// 鼠标从按钮移到面板上要经过一条缝, 等这么久再关闭
 const LEAVE_DELAY: Duration = Duration::from_millis(120);
@@ -83,7 +101,7 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
     let live = window.panes.get(pane)?;
     let content = match kind {
         Kind::Volume => volume(pane, live),
-        Kind::Danmaku => danmaku(pane, live.danmaku.settings()),
+        Kind::Danmaku => danmaku(window, pane, live.danmaku.settings()),
         Kind::Quality => quality(pane, live),
     };
 
@@ -115,43 +133,73 @@ fn volume(pane: PaneId, live: &Live) -> El {
             window.with_live(pane, |live, _| live.set_volume(rounded(value)));
         });
 
-    labelled_slider(None, value, slider)
+    labelled_slider(value, slider)
 }
 
-/// 行数和字号的滑条, 以及用于全部窗格的按钮
-fn danmaku(pane: PaneId, settings: DanmakuSettings) -> El {
+/// 行数和字号的横向滑条, 下面是用于全部窗格的按钮
+///
+/// 只有一个直播时没有别的窗格可用, 按钮不可点
+fn danmaku(window: &MainWindow, pane: PaneId, settings: DanmakuSettings) -> El {
     let rows = Slider::new("flyout/rows", "弹幕行数", f32::from(settings.rows))
         .range(f32::from(*DANMAKU_ROWS.start())..=f32::from(*DANMAKU_ROWS.end()))
-        .length(SLIDER_LENGTH)
-        .vertical()
+        .length(DANMAKU_SLIDER_LENGTH)
         .build(move |window: &mut MainWindow, value| {
             change_danmaku(window, pane, |settings| settings.rows = rounded(value));
         });
     let font_size = Slider::new("flyout/font-size", "弹幕字号", settings.font_size)
         .range(DANMAKU_FONT_SIZE)
-        .length(SLIDER_LENGTH)
-        .vertical()
+        .length(DANMAKU_SLIDER_LENGTH)
         .build(move |window: &mut MainWindow, value| {
             change_danmaku(window, pane, |settings| settings.font_size = value);
         });
-    let apply_to_all = button("flyout/apply-to-all", "用于全部窗格", ButtonKind::Secondary)
-        .on_press(move |window: &mut MainWindow| apply_danmaku_to_all(window, pane));
+
+    let apply = pressable(row(), "flyout/apply-to-all", "用于全部窗格")
+        .w_full()
+        .h(APPLY_HEIGHT)
+        .mt(4.0)
+        .hover_fill(theme::HIGHLIGHT)
+        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+            apply_danmaku_to_all(window, pane, tx);
+        })
+        .child(
+            text("用于全部窗格")
+                .font(theme::TEXT)
+                .color(theme::FOREGROUND),
+        );
+    let has_others = window.panes.contents().nth(1).is_some();
+
+    let settings = col()
+        .px(DANMAKU_PADDING)
+        .py(6.0)
+        .child(setting("行数", f32::from(settings.rows), rows))
+        .child(setting("字号", settings.font_size, font_size));
 
     col()
+        .child(settings)
+        .child(el().h(1.0).w_full().fill(theme::BORDER))
+        .child(disabled(apply, !has_others))
+}
+
+/// 一行设置: 名字, 横向滑条, 数字
+fn setting(label: &str, value: f32, slider: El) -> El {
+    row()
+        .h(DANMAKU_ROW_HEIGHT)
         .items_center()
-        .gap(8.0)
-        .padding(4.0)
+        .gap(12.0)
         .child(
-            row()
-                .gap(24.0)
-                .child(labelled_slider(
-                    Some("行数"),
-                    f32::from(settings.rows),
-                    rows,
-                ))
-                .child(labelled_slider(Some("字号"), settings.font_size, font_size)),
+            text(label)
+                .font(theme::TEXT)
+                .color(theme::FOREGROUND)
+                .w(DANMAKU_LABEL_WIDTH),
         )
-        .child(apply_to_all)
+        .child(slider)
+        .child(
+            // 和音量面板的数字一样
+            text(format!("{value:.0}"))
+                .font(theme::TEXT_SMALL)
+                .color(theme::FOREGROUND)
+                .w(DANMAKU_VALUE_WIDTH),
+        )
 }
 
 /// 修改一个窗格的弹幕设置
@@ -168,18 +216,24 @@ pub(super) fn change_danmaku(
 }
 
 /// 把行数和字号用到所有窗格, 不改变各自的开关
-fn apply_danmaku_to_all(window: &mut MainWindow, pane: PaneId) {
+///
+/// 别的窗格的弹幕可能正好没有变化, 所以用提示告诉用户已经用上了
+fn apply_danmaku_to_all(window: &mut MainWindow, pane: PaneId, tx: &mut Tx) {
     let Some(source) = window.panes.get(pane).map(|live| live.danmaku.settings()) else {
         return;
     };
 
+    let mut count = 0;
     for live in window.panes.contents_mut() {
+        count += 1;
         let is_visible = live.danmaku.settings().is_visible;
         live.danmaku.set_settings(DanmakuSettings {
             is_visible,
             ..source
         });
     }
+
+    window.show_notice(format!("弹幕设置已用于 {count} 个窗格"), tx);
 }
 
 /// 清晰度列表, 第一项是自动
@@ -225,10 +279,8 @@ fn quality_item(pane: PaneId, quality: Option<Quality>, name: &str, is_chosen: b
     selected(item, is_chosen)
 }
 
-/// 竖向滑条, 数字在上面, 名字在下面
-fn labelled_slider(label: Option<&str>, value: f32, slider: El) -> El {
-    let label = label.map(|label| text(label).font(theme::TEXT_SMALL).color(theme::MUTED));
-
+/// 竖向滑条, 数字在上面
+fn labelled_slider(value: f32, slider: El) -> El {
     col()
         .items_center()
         .gap(6.0)
@@ -240,7 +292,6 @@ fn labelled_slider(label: Option<&str>, value: f32, slider: El) -> El {
                 .color(theme::FOREGROUND),
         )
         .child(slider)
-        .children(label)
 }
 
 /// 滑条的数值取整
