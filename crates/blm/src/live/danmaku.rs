@@ -15,9 +15,6 @@ const DURATION: Duration = Duration::from_secs(9);
 /// 弹幕之间的空隙, 算在前一条的宽度里
 const GAP: f32 = 16.0;
 
-/// 鼠标在窗格上时, 顶部这么高的区域显示主播名, 这里的弹幕暂时隐藏
-const INFO_HEIGHT: f32 = 36.0;
-
 /// 弹幕的字重, 粗体在画面上更清楚
 const FONT_WEIGHT: f32 = 700.0;
 
@@ -197,7 +194,6 @@ impl Flying {
             .w(self.pane_width)
             .a11y_hidden()
             .looping(slide)
-            .group_opacity(1.0, if self.top < INFO_HEIGHT { 0.0 } else { 1.0 })
             .child(content)
     }
 }

@@ -10,9 +10,6 @@ const REVEAL_HEIGHT: f32 = 56.0;
 /// 胶囊和窗口边缘的距离
 const MARGIN: f32 = 8.0;
 
-/// 按钮的数量
-const BUTTON_COUNT: f32 = 8.0;
-
 /// 功能按钮和窗口按钮之间的竖线, 包括两边的空白
 const DIVIDER_WIDTH: f32 = 9.0;
 
@@ -21,19 +18,6 @@ const DIVIDER_HEIGHT: f32 = 18.0;
 
 /// 账号头像的大小
 const AVATAR: f32 = 26.0;
-
-/// 胶囊的宽度; 竖线也算一个元素, 所以间隔比按钮多一个
-const CAPSULE_WIDTH: f32 = theme::ICON_BUTTON * BUTTON_COUNT
-    + DIVIDER_WIDTH
-    + theme::CAPSULE_GAP * BUTTON_COUNT
-    + theme::CAPSULE_PADDING * 2.0;
-
-/// 胶囊在窗口里占的横向范围, 包括两边的空白, 下面窗格的名字要让开
-pub(super) fn span(window_width: f32) -> (f32, f32) {
-    let left = (window_width - CAPSULE_WIDTH) / 2.0 - MARGIN;
-
-    (left, left + CAPSULE_WIDTH + MARGIN * 2.0)
-}
 
 /// 生成顶部的按钮: 左边是搜索, 调音台和账号, 右边是窗口按钮
 ///

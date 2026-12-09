@@ -2,14 +2,23 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blm_layout::PaneId;
 use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
-use rune::{El, row, spacer};
+use rune::{El, row, spacer, text};
 
 use super::flyout::{self, Kind};
 use super::{MainWindow, pane};
 use crate::live::{Live, Playback};
 
 /// 窗格比这窄时不显示开播时长
-const TIME_MIN_WIDTH: f32 = 380.0;
+const TIME_MIN_WIDTH: f32 = 480.0;
+
+/// 窗格比这窄时只显示头像, 不显示名字
+const NAME_MIN_WIDTH: f32 = 360.0;
+
+/// 名字最多占的宽度, 更长时截断
+const NAME_MAX_WIDTH: f32 = 140.0;
+
+/// 主播头像的大小, 比按钮小一圈
+const AVATAR: f32 = 26.0;
 
 /// 胶囊和窗格边缘的距离
 const MARGIN: f32 = 10.0;
@@ -22,14 +31,18 @@ const VOLUME_STEP: f32 = 5.0;
 
 /// 生成控制条
 ///
+/// 左边是主播和播放控制, 右边是声音, 弹幕和清晰度
+///
 /// `width` 是窗格的宽度
-pub(super) fn view(pane: PaneId, live: &Live, width: f32) -> El {
+pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -> El {
     let time = live
         .started_at
         .filter(|_| width >= TIME_MIN_WIDTH)
         .map(|started_at| capsule_text(format_elapsed(elapsed_since(started_at))));
-    let playback = [pause_button(pane, live), refresh_button(pane)]
+    let streamer = streamer_view(window, live, width);
+    let playback = streamer
         .into_iter()
+        .chain([pause_button(pane, live), refresh_button(pane)])
         .chain(time);
     let settings = [volume_button(pane, live), danmaku_button(pane, live)]
         .into_iter()
@@ -46,6 +59,31 @@ pub(super) fn view(pane: PaneId, live: &Live, width: f32) -> El {
         .child(capsule(key(pane, "playback"), playback))
         .child(spacer())
         .child(capsule(key(pane, "settings"), settings))
+}
+
+/// 主播头像和名字, 悬停显示直播间标题; 还没有拿到直播间信息时不显示
+///
+/// 放在画面底部而不是顶部, 不挡住最上面几行弹幕
+fn streamer_view(window: &MainWindow, live: &Live, width: f32) -> Option<El> {
+    let room = live.room.as_ref()?;
+    let name = (width >= NAME_MIN_WIDTH).then(|| {
+        text(room.name.as_str())
+            .font(theme::TEXT_STRONG)
+            .color(theme::FOREGROUND)
+            .truncate()
+            .max_w(NAME_MAX_WIDTH)
+    });
+
+    Some(
+        row()
+            .key("streamer")
+            .items_center()
+            .gap(8.0)
+            .pr(6.0)
+            .help(room.title.as_str())
+            .child(window.avatar(room, AVATAR))
+            .children(name),
+    )
 }
 
 /// 暂停或继续
