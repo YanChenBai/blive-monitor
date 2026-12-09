@@ -1,0 +1,66 @@
+[
+  {
+    "cmd": "DANMU_MSG:4:0:2:2:2:0",
+    "info": [
+      [
+        0,
+        1,
+        25,
+        16777215
+      ],
+      "示例弹幕",
+      [
+        11
+      ]
+    ]
+  },
+  {
+    "cmd": "DANMU_MSG",
+    "info": [
+      [
+        0,
+        1,
+        25,
+        255,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        {
+          "url": "https://example.invalid/emote"
+        }
+      ],
+      "[表情]",
+      [
+        12
+      ]
+    ]
+  },
+  {
+    "cmd": "LIVE"
+  },
+  {
+    "cmd": "PREPARING"
+  },
+  {
+    "cmd": "ROOM_CHANGE",
+    "data": {
+      "title": "新标题"
+    }
+  },
+  {
+    "cmd": "UNKNOWN"
+  },
+  {
+    "cmd": "DANMU_MSG",
+    "info": [
+      [],
+      null
+    ]
+  }
+]

@@ -1,0 +1,5 @@
+/target
+/vendor/mpv
+*.log
+.env
+.DS_Store

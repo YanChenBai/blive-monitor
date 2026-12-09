@@ -1,0 +1,8 @@
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true
+cognitive-complexity-threshold = 20
+doc-valid-idents = ["Bilibili", "WebSocket", "libmpv", ".."]
+too-many-lines-threshold = 80

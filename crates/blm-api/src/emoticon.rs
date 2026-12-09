@@ -1,0 +1,73 @@
+use serde::{Deserialize, Deserializer};
+
+use crate::client::{Client, LIVE_API};
+use crate::error::ApiError;
+use crate::response::image_url;
+
+/// 一组表情
+#[derive(Clone, Deserialize)]
+pub struct EmoticonPackage {
+    /// 表情包的编号
+    #[serde(rename = "pkg_id")]
+    pub id: u64,
+
+    /// 表情包的名字
+    #[serde(rename = "pkg_name")]
+    pub name: String,
+
+    /// 包里的表情
+    #[serde(default)]
+    pub emoticons: Vec<Emoticon>,
+}
+
+/// 一个表情
+#[derive(Clone, Deserialize)]
+pub struct Emoticon {
+    /// 发送时使用的标识
+    #[serde(rename = "emoticon_unique")]
+    pub id: String,
+
+    /// 表情的名字
+    #[serde(rename = "emoji")]
+    pub name: String,
+
+    /// 图片地址
+    #[serde(rename = "url", deserialize_with = "image_url")]
+    pub image_url: String,
+
+    /// 当前账号能不能在这个直播间发送
+    #[serde(rename = "perm", deserialize_with = "is_available")]
+    pub is_available: bool,
+}
+
+/// 表情接口 `data` 的内容
+#[derive(Deserialize)]
+pub(crate) struct EmoticonResponse {
+    /// 按表情包分组
+    #[serde(default)]
+    pub(crate) data: Vec<EmoticonPackage>,
+}
+
+impl Client {
+    /// 查询当前账号在直播间里的表情, 包括还不能用的
+    ///
+    /// `room_id` 必须是真实房间号
+    ///
+    /// # Errors
+    ///
+    /// 没有登录时返回 [`ApiError::NotLoggedIn`], 其余见 [`ApiError`]
+    pub async fn emoticons(&self, room_id: u64) -> Result<Vec<EmoticonPackage>, ApiError> {
+        self.credential()?;
+
+        let url = format!("{LIVE_API}/xlive/web-ucenter/v2/emoticon/GetEmoticons");
+        let query = [("platform", "pc"), ("room_id", &room_id.to_string())];
+        let response: EmoticonResponse = self.get(&url, &query).await?;
+
+        Ok(response.data)
+    }
+}
+
+/// 1 表示当前账号可以使用
+fn is_available<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(u8::deserialize(deserializer)? == 1)
+}
