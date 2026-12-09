@@ -1,3 +1,5 @@
+//! 极简的 B 站客户端
+
 #![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
