@@ -227,6 +227,7 @@ mod tests {
             text: text.to_owned(),
             color: 0x00FF_FFFF,
             emoticon_url: None,
+            inline_emoticons: Vec::new(),
             is_self: false,
         }
     }

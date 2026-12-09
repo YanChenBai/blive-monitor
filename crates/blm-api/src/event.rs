@@ -1,4 +1,8 @@
+mod rewards;
+
 use serde_json::Value;
+
+pub use self::rewards::{Gift, SuperChat};
 
 /// 没有颜色信息时使用白色
 const DEFAULT_COLOR: u32 = 0x00FF_FFFF;
@@ -14,6 +18,12 @@ pub enum LiveEvent {
 
     /// 下播
     LiveEnded,
+
+    /// 醒目留言
+    SuperChat(SuperChat),
+
+    /// 送礼物
+    Gift(Gift),
 
     /// 直播间信息改变
     RoomChanged {
@@ -34,8 +44,21 @@ pub struct Danmaku {
     /// 单独的大表情的图片地址
     pub emoticon_url: Option<String>,
 
+    /// 文字里夹着的小表情, 文字里用 `code` 表示
+    pub inline_emoticons: Vec<InlineEmoticon>,
+
     /// 是不是当前账号发的
     pub is_self: bool,
+}
+
+/// 文字弹幕里夹着的小表情
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineEmoticon {
+    /// 文字里代表它的写法, 例如 `[dog]`
+    pub code: String,
+
+    /// 图片地址
+    pub image_url: String,
 }
 
 /// 解析一条命令
@@ -50,6 +73,10 @@ pub(crate) fn parse(body: &[u8], own_user_id: Option<u64>) -> Option<LiveEvent> 
     // 有时会带参数, 例如 `DANMU_MSG:4:0:2:2:2:0`
     match command.split(':').next()? {
         "DANMU_MSG" => parse_danmaku(value.get("info")?, own_user_id).map(LiveEvent::Danmaku),
+        "SUPER_CHAT_MESSAGE" => {
+            rewards::parse_super_chat(value.get("data")?).map(LiveEvent::SuperChat)
+        }
+        "SEND_GIFT" => rewards::parse_gift(value.get("data")?).map(LiveEvent::Gift),
         "LIVE" => Some(LiveEvent::LiveStarted),
         "PREPARING" => Some(LiveEvent::LiveEnded),
         "ROOM_CHANGE" => {
@@ -77,7 +104,12 @@ fn parse_danmaku(info: &Value, own_user_id: Option<u64>) -> Option<Danmaku> {
         .pointer("/0/13/url")
         .and_then(Value::as_str)
         .filter(|url| !url.is_empty())
-        .map(|url| url.replacen("http://", "https://", 1));
+        .map(https);
+    let inline_emoticons = info
+        .pointer("/0/15/extra")
+        .and_then(Value::as_str)
+        .map(parse_inline_emoticons)
+        .unwrap_or_default();
 
     let sender = info.pointer("/2/0").and_then(Value::as_u64);
 
@@ -85,8 +117,37 @@ fn parse_danmaku(info: &Value, own_user_id: Option<u64>) -> Option<Danmaku> {
         text,
         color,
         emoticon_url,
+        inline_emoticons,
         is_self: own_user_id.is_some() && sender == own_user_id,
     })
+}
+
+/// 小表情在 `extra` 里, `extra` 本身又是一段 JSON 文字
+///
+/// 没有小表情时 `emots` 是 `null`
+fn parse_inline_emoticons(extra: &str) -> Vec<InlineEmoticon> {
+    let Ok(extra) = serde_json::from_str::<Value>(extra) else {
+        return Vec::new();
+    };
+    let Some(emoticons) = extra.get("emots").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+
+    emoticons
+        .iter()
+        .filter_map(|(code, emoticon)| {
+            let url = emoticon.get("url")?.as_str()?;
+            Some(InlineEmoticon {
+                code: code.clone(),
+                image_url: https(url),
+            })
+        })
+        .collect()
+}
+
+/// 图片服务器都支持 https, 有的事件给的是 http 地址
+pub(crate) fn https(url: &str) -> String {
+    url.replacen("http://", "https://", 1)
 }
 
 #[cfg(test)]

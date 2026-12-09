@@ -62,5 +62,70 @@
       [],
       null
     ]
+  },
+  {
+    "cmd": "DANMU_MSG",
+    "info": [
+      [
+        0,
+        1,
+        25,
+        16777215,
+        0,
+        0,
+        0,
+        "",
+        0,
+        0,
+        0,
+        "",
+        0,
+        "{}",
+        "{}",
+        {
+          "extra": "{\"content\": \"你好[dog]\", \"emots\": {\"[dog]\": {\"emoticon_unique\": \"emoji_1\", \"url\": \"http://example.invalid/dog.png\", \"width\": 20, \"height\": 20}}}"
+        }
+      ],
+      "你好[dog]",
+      [
+        13,
+        "观众甲"
+      ]
+    ]
+  },
+  {
+    "cmd": "SUPER_CHAT_MESSAGE",
+    "data": {
+      "id": 42,
+      "price": 50,
+      "message": "主播加油",
+      "time": 120,
+      "user_info": {
+        "uname": "观众乙",
+        "face": "http://example.invalid/face.jpg"
+      }
+    }
+  },
+  {
+    "cmd": "SEND_GIFT",
+    "data": {
+      "uname": "观众丙",
+      "action": "投喂",
+      "giftName": "小花花",
+      "num": 3,
+      "coin_type": "gold",
+      "total_coin": 300
+    }
+  },
+  {
+    "cmd": "SEND_GIFT",
+    "data": {
+      "uname": "观众丁",
+      "action": "投喂",
+      "giftName": "辣条",
+      "num": 1,
+      "coin_type": "silver",
+      "total_coin": 100
+    }
   }
 ]

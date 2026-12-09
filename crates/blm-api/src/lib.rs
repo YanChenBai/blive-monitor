@@ -28,7 +28,7 @@ pub use connection::LiveConnection;
 pub use credential::Credential;
 pub use emoticon::{Emoticon, EmoticonPackage};
 pub use error::ApiError;
-pub use event::{Danmaku, LiveEvent};
+pub use event::{Danmaku, Gift, InlineEmoticon, LiveEvent, SuperChat};
 pub use room::Room;
 pub use sending::Message;
 pub use stream::{Quality, QualityOption, Streams};

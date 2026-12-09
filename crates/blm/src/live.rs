@@ -360,6 +360,8 @@ impl Live {
                 self.danmaku.remove_expired();
                 self.danmaku.push(danmaku);
             }
+            // TODO: 醒目留言和礼物的显示在下一步加上
+            LiveEvent::SuperChat(_) | LiveEvent::Gift(_) => {}
             LiveEvent::LiveStarted => {
                 if let Some(room) = &mut self.room {
                     room.is_live = true;
