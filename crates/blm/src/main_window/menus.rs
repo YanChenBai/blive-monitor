@@ -1,7 +1,7 @@
-use blm_layout::{Layout, MAX_PANES, PaneId, Preset, Side};
+use blm_layout::{Layout, MAX_PANES, PaneId, Preset, Rect, Side};
 use blm_ui::{
     Origin, disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, modal_from,
-    popover, pressable, theme,
+    popover, pressable, selected, theme,
 };
 use rune::{Align, Color, El, Tx, col, el, row};
 
@@ -41,6 +41,9 @@ const CELL_GAP: f32 = 3.0;
 
 /// 缩略图里窗格的圆角, 和缩略图的圆角同心
 const CELL_RADIUS: f32 = theme::RADIUS - THUMBNAIL_PADDING;
+
+/// 比较窗格位置时允许的误差, 位置是占整个布局的比例
+const TOLERANCE: f32 = 0.001;
 
 /// 窗格的右键菜单, 内容随窗格是否为空而不同
 pub(super) fn pane_menu(window: &MainWindow, pane: PaneId, x: f32, y: f32) -> Vec<El> {
@@ -171,13 +174,16 @@ impl MainWindow {
 }
 
 /// 选择窗格布局的模态框, 选了立即生效但不关闭, 方便对比
+///
+/// 现在的布局正好是某个预设时, 标出那一个
 pub(super) fn layouts(window: &MainWindow) -> [El; 2] {
+    let current = window.panes.layout();
     let rows = PRESETS.chunks(PRESETS_PER_ROW).map(|presets| {
-        row().gap(THUMBNAIL_GAP).children(
-            presets
-                .iter()
-                .map(|(preset, label)| thumbnail(*preset, label)),
-        )
+        row()
+            .gap(THUMBNAIL_GAP)
+            .children(presets.iter().map(|(preset, label)| {
+                selected(thumbnail(*preset, label), is_preset(current, *preset))
+            }))
     });
     let content = col().gap(THUMBNAIL_GAP).children(rows);
 
@@ -227,6 +233,38 @@ fn thumbnail(preset: Preset, label: &str) -> El {
         .child(picture)
 }
 
+/// 布局里窗格的位置和预设完全一样, 不管窗格的标识和顺序
+fn is_preset(layout: &Layout, preset: Preset) -> bool {
+    let current = rects(layout);
+    let expected = rects(&Layout::preset(preset));
+
+    current.len() == expected.len()
+        && expected
+            .iter()
+            .all(|rect| current.iter().any(|other| is_same_rect(*rect, *other)))
+}
+
+/// 布局里所有窗格的位置
+fn rects(layout: &Layout) -> Vec<Rect> {
+    layout
+        .panes()
+        .iter()
+        .filter_map(|pane| layout.rect(pane.id()))
+        .collect()
+}
+
+/// 两个位置在误差以内相同, 位置是计算出来的小数, 不能直接比较
+fn is_same_rect(first: Rect, second: Rect) -> bool {
+    [
+        first.x - second.x,
+        first.y - second.y,
+        first.width - second.width,
+        first.height - second.height,
+    ]
+    .iter()
+    .all(|difference| difference.abs() < TOLERANCE)
+}
+
 /// 在窗口里的一个点旁边显示弹层
 fn at_point(key: &str, x: f32, y: f32, content: El) -> Vec<El> {
     let anchor = el().key(ANCHOR).absolute(x, y).size(1.0, 1.0);
@@ -249,5 +287,28 @@ fn layout_side(side: rune::Side) -> Side {
         rune::Side::Right => Side::Right,
         rune::Side::Top => Side::Up,
         rune::Side::Bottom => Side::Down,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_matches_its_own_layout() {
+        assert!(is_preset(&Layout::preset(Preset::Six), Preset::Six));
+    }
+
+    #[test]
+    fn preset_does_not_match_another_layout() {
+        assert!(!is_preset(&Layout::preset(Preset::Four), Preset::Six));
+    }
+
+    #[test]
+    fn layout_with_a_split_pane_no_longer_matches() {
+        let mut layout = Layout::preset(Preset::Four);
+        let pane = layout.panes()[0].id();
+        layout.split(pane, Side::Right).unwrap();
+        assert!(!is_preset(&layout, Preset::Four));
     }
 }
