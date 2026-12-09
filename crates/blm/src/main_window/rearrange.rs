@@ -44,7 +44,7 @@ pub(super) enum Gesture {
         /// 松手后放到哪个窗格的哪个位置
         target: Option<(PaneId, Zone)>,
 
-        /// 鼠标位置, 占窗口宽高的比例
+        /// 鼠标位置, 占窗格页宽高的比例
         point: (f32, f32),
     },
 
@@ -69,8 +69,7 @@ pub(super) fn handle_drag(window: &mut MainWindow, source: PaneId, drag: &Drag, 
                 return;
             }
 
-            let [x, y] = drag.window_point();
-            let point = (x / window.size.0, y / window.size.1);
+            let point = window.page_point(drag.window_point());
             // 拖动中默认不做动画, 这里让预览在各个位置之间平滑移动
             tx.animated();
             window.flyout.close();
@@ -101,7 +100,7 @@ pub(super) fn handle_drag(window: &mut MainWindow, source: PaneId, drag: &Drag, 
     }
 }
 
-/// 鼠标下面可以放下的位置, `point` 是占窗口宽高的比例
+/// 鼠标下面可以放下的位置, `point` 是占窗格页宽高的比例
 fn target(window: &MainWindow, source: PaneId, point: (f32, f32)) -> Option<(PaneId, Zone)> {
     let layout = window.panes.layout();
     let (pane, rect) = pane_at(layout, point)?;
@@ -121,7 +120,7 @@ fn target(window: &MainWindow, source: PaneId, point: (f32, f32)) -> Option<(Pan
 }
 
 /// 鼠标下面的窗格和它的位置
-fn pane_at(layout: &Layout, (x, y): (f32, f32)) -> Option<(PaneId, Rect)> {
+pub(super) fn pane_at(layout: &Layout, (x, y): (f32, f32)) -> Option<(PaneId, Rect)> {
     layout.panes().iter().find_map(|pane| {
         let rect = layout.rect(pane.id())?;
         let is_inside = (rect.x..rect.x + rect.width).contains(&x)
@@ -210,16 +209,16 @@ fn highlight_view(rect: Rect, label: &str, size: (f32, f32)) -> El {
 }
 
 /// 跟着鼠标的主播头像和名字
-pub(super) fn dragged_view(window: &MainWindow) -> Option<El> {
+pub(super) fn dragged_view(window: &MainWindow, size: (f32, f32)) -> Option<El> {
     let Some(Gesture::Move { source, point, .. }) = window.gesture else {
         return None;
     };
     let room = window.panes.get(source)?.room.as_ref()?;
-    let (x, y) = (point.0 * window.size.0, point.1 * window.size.1);
+    let (x, y) = (point.0 * size.0, point.1 * size.1);
     let top = Some(y + POINTER_GAP);
     // 右半边放到鼠标左侧, 避免超出窗口
     let element = if point.0 > 0.5 {
-        row().pin(None, top, Some(window.size.0 - x + POINTER_GAP), None)
+        row().pin(None, top, Some(size.0 - x + POINTER_GAP), None)
     } else {
         row().pin(Some(x + POINTER_GAP), top, None, None)
     };

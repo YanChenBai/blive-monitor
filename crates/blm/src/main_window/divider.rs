@@ -14,7 +14,7 @@ const LINE: f32 = 2.0;
 /// 细线的不透明度
 const LINE_OPACITY: f32 = 0.7;
 
-/// 分隔线停住以后, 鼠标再往前这么多 (占窗口的比例) 就合并
+/// 分隔线停住以后, 鼠标再往前这么多 (占窗格页的比例) 就合并
 const MERGE_OVERSHOOT: f32 = 0.04;
 
 /// 窗格右边或下边的一段分隔线
@@ -98,13 +98,12 @@ fn handle_drag(window: &mut MainWindow, divider: Divider, drag: &mut Drag, tx: &
         }
         Phase::Move => {
             let travel = match divider.axis {
-                Axis::Horizontal => drag.dx / window.size.0,
-                Axis::Vertical => drag.dy / window.size.1,
+                Axis::Horizontal => drag.dx / window.page_size().0,
+                Axis::Vertical => drag.dy / window.page_size().1,
             };
             move_to(window, divider, drag.data + travel);
 
-            let [x, y] = drag.window_point();
-            let point = (x / window.size.0, y / window.size.1);
+            let point = window.page_point(drag.window_point());
             window.gesture = merge(window, divider, drag.data + travel, point);
             // 合并时其他行保持原来的大小, 所以先把线放回去
             if window.gesture.is_some() {
@@ -128,7 +127,7 @@ fn handle_drag(window: &mut MainWindow, divider: Divider, drag: &mut Drag, tx: &
     }
 }
 
-/// 分隔线现在的位置, 占窗口宽或高的比例
+/// 分隔线现在的位置, 占窗格页宽或高的比例
 fn position(window: &MainWindow, divider: Divider) -> Option<f32> {
     let rect = window.panes.layout().rect(divider.pane)?;
 

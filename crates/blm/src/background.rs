@@ -125,6 +125,14 @@ impl Outbox {
 /// 正在运行的后台任务, 丢弃时停止
 pub(crate) struct Task(Option<JoinHandle<()>>);
 
+#[cfg(test)]
+impl Task {
+    /// 什么也不做的任务, 测试时不启动后台线程
+    pub(crate) fn idle() -> Self {
+        Self(None)
+    }
+}
+
 impl Drop for Task {
     fn drop(&mut self) {
         if let Some(handle) = &self.0 {

@@ -2,6 +2,7 @@ use rune::{Env, Mods, Runtime};
 
 use super::*;
 use crate::library::tests::room;
+use crate::live::LiveSettings;
 
 /// 没有直播的默认窗口
 fn runtime() -> Runtime<MainWindow> {
@@ -83,7 +84,14 @@ fn drag(runtime: &mut Runtime<MainWindow>, from: (f32, f32), to: (f32, f32)) {
     runtime.frame(0.016);
 }
 
-/// 第一个窗格占窗口的宽度
+/// 第一行窗格里的一点, `x` 是占窗格页宽度的比例
+fn on_page(runtime: &Runtime<MainWindow>, x: f32) -> (f32, f32) {
+    let window = &runtime.state;
+
+    (window.page_left() + x * window.page_size().0, 200.0)
+}
+
+/// 第一个窗格占窗格页的宽度
 fn first_width(runtime: &Runtime<MainWindow>) -> f32 {
     let pane = first_pane(runtime);
 
@@ -94,14 +102,17 @@ fn first_width(runtime: &Runtime<MainWindow>) -> f32 {
 #[test]
 fn dragging_a_divider_resizes_the_panes() {
     let mut runtime = runtime();
-    drag(&mut runtime, (640.0, 200.0), (768.0, 200.0));
+    let divider = on_page(&runtime, 0.5);
+    let target = on_page(&runtime, 0.6);
+    drag(&mut runtime, divider, target);
     assert!((first_width(&runtime) - 0.6).abs() < 0.001);
 }
 
 #[test]
 fn dragging_a_divider_across_an_empty_pane_merges_it() {
     let mut runtime = runtime();
-    drag(&mut runtime, (640.0, 200.0), (1270.0, 200.0));
+    let divider = on_page(&runtime, 0.5);
+    drag(&mut runtime, divider, (1270.0, 200.0));
     assert_eq!(runtime.state.panes.layout().panes().len(), 3);
 }
 
@@ -117,4 +128,106 @@ fn saved_layout_and_rooms_survive_a_restart() {
     window.toggle_on_top();
     let saved = window.snapshot();
     assert_eq!(MainWindow::from_saved(saved.clone()).snapshot(), saved);
+}
+
+/// 第一个窗格里有直播的窗口, 不联网
+fn runtime_with_live() -> Runtime<MainWindow> {
+    let mut window = MainWindow::new();
+    let pane = window.panes.layout().panes()[0].id();
+    let live = Live::new(LiveId(0), 1, LiveSettings::default(), Task::idle());
+    window.panes.put(pane, live);
+
+    let mut runtime = Runtime::new(window, view, INITIAL_SIZE, Env::new(true, 1.0));
+    runtime.frame(0.0);
+
+    runtime
+}
+
+/// 把鼠标移到一个位置并刷新界面
+fn hover(runtime: &mut Runtime<MainWindow>, x: f32, y: f32) {
+    runtime.pointer_move(x, y);
+    runtime.frame(0.016);
+}
+
+/// 点一下并刷新界面
+fn click(runtime: &mut Runtime<MainWindow>, x: f32, y: f32) {
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.016);
+}
+
+/// 没有直播时功能栏固定显示, 窗格在它的右边
+#[test]
+fn rail_is_pinned_beside_empty_panes() {
+    let runtime = runtime();
+    let left = runtime.presented("page").map(|([x, ..], _)| x);
+    assert!(runtime.find("rail").is_some());
+    assert_eq!(left, Some(rail::WIDTH));
+}
+
+#[test]
+fn rail_is_hidden_while_something_plays() {
+    let runtime = runtime_with_live();
+    assert!(runtime.find("rail").is_none());
+}
+
+#[test]
+fn arrow_appears_only_near_the_left_edge() {
+    let mut runtime = runtime_with_live();
+    hover(&mut runtime, 300.0, 200.0);
+    assert!(runtime.find("rail-arrow").is_none());
+    hover(&mut runtime, 40.0, 200.0);
+    assert!(runtime.find("rail-arrow").is_some());
+}
+
+/// 箭头不能挡住窗格左下角的按钮
+#[test]
+fn arrow_stays_away_from_pane_controls() {
+    let mut runtime = runtime_with_live();
+    hover(&mut runtime, 20.0, 340.0);
+    assert!(runtime.find("rail-arrow").is_none());
+}
+
+/// 点箭头展开, 鼠标移开一段时间后收起
+#[test]
+fn rail_opens_from_the_arrow_and_closes_after_leaving() {
+    let mut runtime = runtime_with_live();
+    hover(&mut runtime, 10.0, 200.0);
+    hover(&mut runtime, 9.0, 200.0);
+    click(&mut runtime, 9.0, 200.0);
+    assert!(runtime.state.is_rail_floating());
+
+    hover(&mut runtime, 400.0, 200.0);
+    assert!(runtime.state.is_rail_floating());
+    runtime.update_if(|window, tx| window.poll(tx.clock() + 1.0, tx));
+    assert!(!runtime.state.is_rail_floating());
+}
+
+/// 移开后很快又移回来, 功能栏不收起
+#[test]
+fn rail_stays_open_when_the_pointer_returns() {
+    let mut runtime = runtime_with_live();
+    hover(&mut runtime, 10.0, 200.0);
+    click(&mut runtime, 10.0, 200.0);
+    // 等功能栏完全滑出来
+    runtime.settle_all();
+    runtime.frame(0.016);
+
+    hover(&mut runtime, 400.0, 200.0);
+    hover(&mut runtime, 20.0, 200.0);
+    runtime.update_if(|window, tx| window.poll(tx.clock() + 1.0, tx));
+    assert!(runtime.state.is_rail_floating());
+}
+
+#[test]
+fn escape_closes_the_rail() {
+    let mut runtime = runtime_with_live();
+    hover(&mut runtime, 10.0, 200.0);
+    click(&mut runtime, 10.0, 200.0);
+    let escape = KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    };
+    runtime.update_if(|window, tx| window.handle_key(&escape, tx));
+    assert!(!runtime.state.is_rail_floating());
 }

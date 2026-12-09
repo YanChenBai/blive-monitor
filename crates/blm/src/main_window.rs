@@ -4,6 +4,7 @@ mod divider;
 mod flyout;
 mod menus;
 mod pane;
+mod rail;
 mod rearrange;
 mod search;
 mod session;
@@ -19,6 +20,7 @@ use rune::{
 };
 
 use self::flyout::Flyout;
+use self::rail::Rail;
 use self::rearrange::Gesture;
 use self::search::{Purpose, Search};
 use crate::background::{Message, Services, Task};
@@ -116,6 +118,9 @@ struct MainWindow {
     /// 控制条上方的小面板
     flyout: Flyout,
 
+    /// 左侧的功能栏
+    rail: Rail,
+
     /// 正在进行的拖动
     gesture: Option<Gesture>,
 
@@ -199,6 +204,7 @@ impl MainWindow {
             overlay: None,
             search: Search::default(),
             flyout: Flyout::default(),
+            rail: Rail::default(),
             gesture: None,
             is_near_top: false,
             hovered: None,
@@ -231,6 +237,8 @@ impl MainWindow {
     /// 处理后台消息, 播放器事件和定时, 有变化时返回 `true`
     fn poll(&mut self, seconds: f64, tx: &mut Tx) -> bool {
         let mut has_changed = self.receive_messages();
+
+        has_changed |= self.rail.poll(seconds, tx);
 
         if let Some(pictures) = &mut self.pictures {
             has_changed |= pictures.poll();
@@ -331,6 +339,10 @@ impl MainWindow {
                 self.open_search(Purpose::Add(None));
                 true
             }
+            Key::Escape if self.is_rail_floating() => {
+                self.rail.close();
+                true
+            }
             Key::Escape if self.panes.solo().is_some() => {
                 self.panes.leave_solo();
                 true
@@ -339,10 +351,32 @@ impl MainWindow {
         }
     }
 
+    /// 窗格页的宽高, 不包括固定显示的功能栏
+    fn page_size(&self) -> (f32, f32) {
+        (self.size.0 - self.page_left(), self.size.1)
+    }
+
+    /// 窗格页左边缘在窗口里的位置
+    fn page_left(&self) -> f32 {
+        if self.is_rail_pinned() {
+            rail::WIDTH
+        } else {
+            0.0
+        }
+    }
+
+    /// 把窗口里的位置换成占窗格页宽高的比例
+    fn page_point(&self, [x, y]: [f32; 2]) -> (f32, f32) {
+        let (width, height) = self.page_size();
+
+        ((x - self.page_left()) / width, y / height)
+    }
+
     /// 打开搜索框, 并更新开播状态
     fn open_search(&mut self, purpose: Purpose) {
         self.search = Search::new(purpose);
         self.flyout.close();
+        self.rail.close();
         self.overlay = Some(Overlay::Search);
         self.refresh_rooms();
     }
@@ -375,7 +409,7 @@ impl MainWindow {
 
         let pane = match purpose {
             Purpose::Replace(pane) => Ok(pane),
-            Purpose::Add(preferred) => self.panes.vacancy(preferred, self.size),
+            Purpose::Add(preferred) => self.panes.vacancy(preferred, self.page_size()),
         };
         match pane {
             Ok(pane) => self.start(pane, room_id),
@@ -437,13 +471,26 @@ impl MainWindow {
 
 /// 生成整个窗口, 后面的盖在前面的上面
 fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
-    let size = cx.window_size();
+    let (width, height) = cx.window_size();
+    let left = window.page_left();
+    let size = (width - left, height);
     let panes = window
         .panes
         .layout()
         .panes()
         .iter()
         .filter_map(|pane| pane::view(window, pane.id(), size));
+
+    let page = el()
+        .key("page")
+        .absolute(left, 0.0)
+        .size(size.0, size.1)
+        .frame_motion(theme::PANE)
+        .on_pointer_move_local(MainWindow::track_pointer)
+        .children(panes)
+        .children(divider::view(window, size))
+        .children(rearrange::view(window, size))
+        .children(rearrange::dragged_view(window, size));
 
     el().key("window")
         .w_full()
@@ -452,10 +499,14 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .on_layout(|window: &mut MainWindow, [_, _, width, height]| {
             window.size = (width, height);
         })
-        .children(panes)
-        .children(divider::view(window, size))
-        .children(rearrange::view(window, size))
-        .children(rearrange::dragged_view(window))
+        .on_hover_change(|window: &mut MainWindow, is_inside, _| {
+            if !is_inside {
+                window.rail.hide_arrow();
+            }
+        })
+        .child(page)
+        .children(rail::view(window))
+        .children(rail::arrow_view(window))
         .child(caption::view(window, cx.is_maximized()))
         .children(flyout::view(window))
         .children(overlay_view(window))

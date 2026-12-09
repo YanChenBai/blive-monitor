@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
 use super::rearrange::Gesture;
 use super::search::Purpose;
-use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rearrange};
+use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rail, rearrange};
 use crate::live::{Live, Playback};
 
 /// 主播头像的大小
@@ -19,7 +19,7 @@ const DRAGGED_OPACITY: f32 = 0.4;
 /// 名字和控制条后面渐变的不透明度
 const SHADE: f32 = 0.75;
 
-/// 窗格在窗口里的位置, 单位是逻辑像素
+/// 窗格在窗格页里的位置, 单位是逻辑像素
 #[derive(Clone, Copy)]
 struct Frame {
     /// 左边缘
@@ -36,6 +36,8 @@ struct Frame {
 }
 
 /// 生成窗格, 标识不存在时返回 `None`
+///
+/// `size` 是窗格页的宽高
 pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Option<El> {
     let is_solo = window.panes.solo() == Some(pane);
     let frame = if is_solo {
@@ -81,7 +83,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Optio
     Some(element)
 }
 
-/// 窗格在窗口里的位置, 已经去掉窗格之间的缝
+/// 窗格在窗格页里的位置, 已经去掉窗格之间的缝
 fn frame(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Option<Frame> {
     let rect = window.panes.layout().rect(pane)?;
     // 只在内侧留缝, 贴着窗口边缘的一侧不留
@@ -124,16 +126,16 @@ fn empty_view(pane: PaneId) -> El {
 }
 
 /// 有直播的窗格, 包括画面上的所有控件
-fn live_view(
-    window: &MainWindow,
-    pane: PaneId,
-    live: &Live,
-    frame: Frame,
-    window_width: f32,
-) -> El {
-    let is_corner = frame.y < 1.0 && frame.x + frame.width > window_width - 1.0;
+fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_width: f32) -> El {
+    let is_corner = frame.y < 1.0 && frame.x + frame.width > page_width - 1.0;
     let reserved = if is_corner && window.is_near_top {
         caption::WIDTH
+    } else {
+        0.0
+    };
+
+    let covered = if frame.x < 1.0 && window.is_rail_floating() {
+        rail::WIDTH
     } else {
         0.0
     };
@@ -173,8 +175,8 @@ fn live_view(
         .children(picture)
         .child(danmaku)
         .children(status_view(&live.playback))
-        .child(info_view(window, live, reserved))
-        .child(controls::view(pane, live, frame.width))
+        .child(info_view(window, live, covered, reserved))
+        .child(controls::view(pane, live, frame.width, covered))
 }
 
 /// 窗格和它弹出的面板共用一个悬停状态, 鼠标移到面板上时控件不消失
@@ -184,8 +186,8 @@ pub(super) fn hover_group(pane: PaneId) -> String {
 
 /// 顶部的主播头像, 名字和标题
 ///
-/// `reserved` 是给窗口按钮让出的宽度
-fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
+/// `covered` 是左边被功能栏盖住的宽度, `reserved` 是给窗口按钮让出的宽度
+fn info_view(window: &MainWindow, live: &Live, covered: f32, reserved: f32) -> El {
     let Some(room) = &live.room else {
         return el();
     };
@@ -195,7 +197,7 @@ fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .center_y()
         .gap(8.0)
-        .pl(10.0)
+        .pl(10.0 + covered)
         .pr(10.0 + reserved)
         .pt(8.0)
         .pb(20.0)

@@ -141,6 +141,11 @@ impl Live {
             services.background.outbox(),
         );
 
+        Self::new(id, room_id, settings, services.background.spawn(watch))
+    }
+
+    /// 还没有获取到任何信息的直播, `watch` 是跟踪直播间的任务
+    pub(crate) fn new(id: LiveId, room_id: u64, settings: LiveSettings, watch: Task) -> Self {
         Self {
             id,
             room_id,
@@ -158,7 +163,7 @@ impl Live {
             player: None,
             backup_urls: Vec::new(),
             failures: 0,
-            _watch: services.background.spawn(watch),
+            _watch: watch,
             stream_request: None,
         }
     }
