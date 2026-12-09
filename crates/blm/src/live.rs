@@ -1,0 +1,455 @@
+//! 一个正在窗格里播放的直播间：播放器、弹幕和重连。
+
+mod danmaku;
+mod watch;
+
+use std::time::Duration;
+
+use blm_api::{ApiError, LiveEvent, Quality, QualityOption, REFERER, Room, Streams, USER_AGENT};
+use blm_player::{EndReason, Player, PlayerEvent, PlayerOptions, Source};
+use rune::NativeSurface;
+
+use crate::background::{Services, Task};
+
+pub(crate) use self::danmaku::{DanmakuLayer, DanmakuSettings};
+
+/// 清晰度编号和它适合的窗格高度上限，单位是物理像素。更高的窗格用原画。
+const AUTOMATIC_QUALITIES: [(u32, Quality); 2] = [(400, Quality(150)), (800, Quality(250))];
+const ORIGINAL_QUALITY: Quality = Quality(10_000);
+
+/// 窗格大小稳定这么久才换清晰度，拖动分隔线时不反复重连。
+const QUALITY_DELAY: Duration = Duration::from_secs(1);
+
+/// 一次播放的标识，后台消息用它找到对应的直播。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct LiveId(pub(crate) u64);
+
+/// 后台任务送回的结果。
+pub(crate) enum LiveMessage {
+    Room(Room),
+    RoomFailed(String),
+    Event(LiveEvent),
+    Streams(Result<Streams, ApiError>),
+}
+
+/// 窗格上显示的播放状态。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Playback {
+    /// 正在获取直播间或等待第一帧画面。
+    Loading,
+    Playing,
+    Paused,
+    Offline,
+
+    /// 出错了，稍后自动重试。附带原因。
+    Reconnecting(String),
+}
+
+/// 一个直播间的全部状态。丢弃后播放和后台任务都会停止。
+pub(crate) struct Live {
+    pub(crate) id: LiveId,
+    pub(crate) room_id: u64,
+    pub(crate) room: Option<Room>,
+    pub(crate) playback: Playback,
+    pub(crate) danmaku: DanmakuLayer,
+    pub(crate) started_at: Option<u64>,
+    options: Vec<QualityOption>,
+    current_quality: Option<Quality>,
+
+    /// 用户选过的清晰度，没选过时按窗格大小决定。
+    chosen_quality: Option<Quality>,
+    requested_quality: Quality,
+
+    /// 窗格的物理像素宽高，还没有显示时是 0。
+    size: (u32, u32),
+    volume: u8,
+    is_muted: bool,
+    player: Option<Player>,
+
+    /// 同一次取流得到的、还没试过的备用地址。
+    backup_urls: Vec<String>,
+    failures: u32,
+    _watch: Task,
+    stream_request: Option<Task>,
+}
+
+/// 创建直播时需要的设置。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LiveSettings {
+    pub(crate) volume: u8,
+    pub(crate) is_muted: bool,
+    pub(crate) quality: Option<Quality>,
+    pub(crate) danmaku: DanmakuSettings,
+}
+
+impl Default for LiveSettings {
+    fn default() -> Self {
+        Self {
+            volume: 50,
+            is_muted: false,
+            quality: None,
+            danmaku: DanmakuSettings::default(),
+        }
+    }
+}
+
+impl Live {
+    /// 开始跟踪直播间，开播时自动播放。`room_id` 可以是短号。
+    pub(crate) fn start(
+        id: LiveId,
+        room_id: u64,
+        settings: LiveSettings,
+        services: &Services,
+    ) -> Self {
+        let watch = watch::watch(
+            services.client.clone(),
+            room_id,
+            id,
+            services.background.outbox(),
+        );
+
+        Self {
+            id,
+            room_id,
+            room: None,
+            playback: Playback::Loading,
+            danmaku: DanmakuLayer::new(settings.danmaku),
+            started_at: None,
+            options: Vec::new(),
+            current_quality: None,
+            chosen_quality: settings.quality,
+            requested_quality: settings.quality.unwrap_or(ORIGINAL_QUALITY),
+            size: (0, 0),
+            volume: settings.volume,
+            is_muted: settings.is_muted,
+            player: None,
+            backup_urls: Vec::new(),
+            failures: 0,
+            _watch: services.background.spawn(watch),
+            stream_request: None,
+        }
+    }
+
+    pub(crate) fn settings(&self) -> LiveSettings {
+        LiveSettings {
+            volume: self.volume,
+            is_muted: self.is_muted,
+            quality: self.chosen_quality,
+            danmaku: self.danmaku.settings(),
+        }
+    }
+
+    /// 判断是不是这个直播间，`id` 可以是短号。
+    pub(crate) fn is_room(&self, id: u64) -> bool {
+        self.room_id == id
+            || self
+                .room
+                .as_ref()
+                .is_some_and(|room| room.short_id == Some(id))
+    }
+
+    pub(crate) fn surface(&self) -> Option<&NativeSurface> {
+        self.player.as_ref().map(Player::surface)
+    }
+
+    pub(crate) fn volume(&self) -> u8 {
+        if self.is_muted { 0 } else { self.volume }
+    }
+
+    pub(crate) fn set_volume(&mut self, volume: u8) {
+        self.volume = volume.min(100);
+        self.is_muted = false;
+        self.apply_volume();
+    }
+
+    /// 在当前音量上增减，静音时从 0 开始。
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "已经限制在 0..=100"
+    )]
+    pub(crate) fn change_volume(&mut self, delta: f32) {
+        let volume = (f32::from(self.volume()) + delta).clamp(0.0, 100.0);
+        self.set_volume(volume.round() as u8);
+    }
+
+    pub(crate) fn toggle_muted(&mut self) {
+        self.is_muted = !self.is_muted;
+        self.apply_volume();
+    }
+
+    pub(crate) fn quality_options(&self) -> &[QualityOption] {
+        &self.options
+    }
+
+    /// 实际播放的清晰度名字，还没开始时为空。
+    pub(crate) fn quality_name(&self) -> &str {
+        self.options
+            .iter()
+            .find(|option| Some(option.quality) == self.current_quality)
+            .map_or("", |option| &option.name)
+    }
+
+    pub(crate) fn chosen_quality(&self) -> Option<Quality> {
+        self.chosen_quality
+    }
+
+    /// 选择清晰度，`None` 表示按窗格大小自动决定。
+    pub(crate) fn choose_quality(&mut self, quality: Option<Quality>, services: &Services) {
+        self.chosen_quality = quality;
+
+        if self.wanted_quality() != self.requested_quality {
+            self.request_streams(Duration::ZERO, services);
+        }
+    }
+
+    /// 窗格大小改变，单位是物理像素。自动清晰度会跟着调整。
+    pub(crate) fn resize(&mut self, width: u32, height: u32, services: &Services) {
+        self.size = (width, height);
+        if let Some(player) = &self.player {
+            player.set_size(width, height);
+        }
+
+        if self.wanted_quality() != self.requested_quality && self.is_active() {
+            self.request_streams(QUALITY_DELAY, services);
+        }
+    }
+
+    /// 暂停，或者跳到最新画面继续播放。
+    pub(crate) fn toggle_paused(&mut self, services: &Services) {
+        match self.playback {
+            Playback::Paused => self.refresh(services),
+            Playback::Playing | Playback::Loading | Playback::Reconnecting(_) => {
+                self.stream_request = None;
+                self.playback = Playback::Paused;
+                if let Some(player) = &self.player {
+                    player.set_paused(true);
+                }
+            }
+            Playback::Offline => {}
+        }
+    }
+
+    /// 重新获取地址，从最新画面开始播放。
+    pub(crate) fn refresh(&mut self, services: &Services) {
+        self.failures = 0;
+        self.playback = Playback::Loading;
+        self.request_streams(Duration::ZERO, services);
+    }
+
+    /// 处理后台任务的结果。
+    pub(crate) fn receive(&mut self, message: LiveMessage, services: &Services) {
+        match message {
+            LiveMessage::Room(room) => self.update_room(room, services),
+            LiveMessage::RoomFailed(reason) => {
+                if self.room.is_none() {
+                    self.playback = Playback::Reconnecting(reason);
+                }
+            }
+            LiveMessage::Event(event) => self.handle_event(event, services),
+            LiveMessage::Streams(Ok(streams)) => self.play(streams, services),
+            LiveMessage::Streams(Err(error)) => {
+                self.reconnect(error.to_string(), services);
+            }
+        }
+    }
+
+    /// 处理播放器事件，有变化时返回 `true`。
+    pub(crate) fn poll_player(&mut self, services: &Services) -> bool {
+        let mut has_changed = false;
+
+        while let Some(event) = self.player.as_ref().and_then(Player::next_event) {
+            has_changed = true;
+            match event {
+                PlayerEvent::Started if self.playback != Playback::Paused => {
+                    self.failures = 0;
+                    self.playback = Playback::Playing;
+                }
+                PlayerEvent::Started
+                | PlayerEvent::Buffering(_)
+                | PlayerEvent::VideoSize { .. } => {}
+                PlayerEvent::Ended(reason) => self.recover(reason, services),
+            }
+        }
+
+        has_changed
+    }
+
+    fn update_room(&mut self, room: Room, services: &Services) {
+        let is_live = room.is_live;
+        self.room_id = room.id;
+        self.room = Some(room);
+
+        if !is_live {
+            self.go_offline();
+        } else if self.playback == Playback::Offline
+            || (self.player.is_none() && self.playback != Playback::Paused)
+        {
+            self.refresh(services);
+        }
+    }
+
+    fn handle_event(&mut self, event: LiveEvent, services: &Services) {
+        match event {
+            LiveEvent::Danmaku(danmaku) => {
+                self.danmaku.remove_expired();
+                self.danmaku.push(danmaku);
+            }
+            LiveEvent::LiveStarted => {
+                if let Some(room) = &mut self.room {
+                    room.is_live = true;
+                }
+                if self.playback == Playback::Offline {
+                    self.refresh(services);
+                }
+            }
+            LiveEvent::LiveEnded => {
+                if let Some(room) = &mut self.room {
+                    room.is_live = false;
+                }
+                self.go_offline();
+            }
+            LiveEvent::RoomChanged { title } => {
+                if let Some(room) = &mut self.room {
+                    room.title = title;
+                }
+            }
+        }
+    }
+
+    fn go_offline(&mut self) {
+        self.playback = Playback::Offline;
+        self.started_at = None;
+        self.stream_request = None;
+        self.player = None;
+    }
+
+    fn play(&mut self, streams: Streams, services: &Services) {
+        self.started_at = streams.started_at;
+        self.options = streams.options;
+        self.current_quality = Some(streams.current);
+        self.backup_urls = streams.urls;
+        self.backup_urls.reverse();
+
+        if !self.play_next_url(services) {
+            self.reconnect("没有可用的播放地址".to_owned(), services);
+        }
+    }
+
+    /// 播放下一个备用地址，没有可用的就返回 `false`。
+    fn play_next_url(&mut self, services: &Services) -> bool {
+        let Some(url) = self.backup_urls.pop() else {
+            return false;
+        };
+
+        if self.player.is_none() {
+            let options = PlayerOptions {
+                is_muted: self.is_muted,
+                volume: self.volume,
+            };
+            match Player::new(options, services.background.waker()) {
+                Ok(player) => {
+                    player.set_size(self.size.0, self.size.1);
+                    self.player = Some(player);
+                }
+                Err(error) => {
+                    tracing::error!("创建播放器失败：{error}");
+                    return false;
+                }
+            }
+        }
+
+        if let Some(player) = &self.player {
+            player.set_paused(false);
+            player.load(Source {
+                url,
+                headers: vec![
+                    ("User-Agent".to_owned(), USER_AGENT.to_owned()),
+                    ("Referer".to_owned(), REFERER.to_owned()),
+                ],
+            });
+        }
+
+        true
+    }
+
+    fn recover(&mut self, reason: EndReason, services: &Services) {
+        let reason = match reason {
+            EndReason::Finished => "直播流中断".to_owned(),
+            EndReason::Failed(error) => error.to_string(),
+            EndReason::Crashed(error) => {
+                self.player = None;
+                error.to_string()
+            }
+        };
+        tracing::warn!("播放中断：{reason}");
+
+        // 暂停期间服务器会断开连接，继续播放时会重新获取地址
+        if matches!(self.playback, Playback::Paused | Playback::Offline) {
+            return;
+        }
+
+        if !self.play_next_url(services) {
+            self.reconnect(reason, services);
+        }
+    }
+
+    fn reconnect(&mut self, reason: String, services: &Services) {
+        if matches!(self.playback, Playback::Paused | Playback::Offline) {
+            return;
+        }
+
+        let delay = watch::retry_delay(self.failures);
+        self.failures += 1;
+        self.playback = Playback::Reconnecting(reason);
+        self.request_streams(delay, services);
+    }
+
+    fn request_streams(&mut self, delay: Duration, services: &Services) {
+        self.requested_quality = self.wanted_quality();
+        let request = watch::fetch_streams(
+            services.client.clone(),
+            self.room_id,
+            self.requested_quality,
+            delay,
+            self.id,
+            services.background.outbox(),
+        );
+        self.stream_request = Some(services.background.spawn(request));
+    }
+
+    fn is_active(&self) -> bool {
+        matches!(self.playback, Playback::Loading | Playback::Playing) && self.room.is_some()
+    }
+
+    fn wanted_quality(&self) -> Quality {
+        self.chosen_quality
+            .unwrap_or_else(|| automatic_quality(self.size.1))
+    }
+
+    fn apply_volume(&self) {
+        if let Some(player) = &self.player {
+            player.set_volume(self.volume);
+            player.set_muted(self.is_muted);
+        }
+    }
+}
+
+/// 按窗格高度选择清晰度，高度为 0 表示还不知道大小。
+fn automatic_quality(height: u32) -> Quality {
+    AUTOMATIC_QUALITIES
+        .iter()
+        .find(|(limit, _)| height <= *limit)
+        .map_or(ORIGINAL_QUALITY, |(_, quality)| *quality)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_quality_grows_with_pane_height() {
+        let qualities = [360, 400, 401, 800, 1080].map(|height| automatic_quality(height).0);
+        assert_eq!(qualities, [150, 150, 250, 250, 10_000]);
+    }
+}

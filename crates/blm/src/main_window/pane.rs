@@ -1,0 +1,233 @@
+//! 一个窗格：画面、弹幕、名字和播放状态。
+
+use blm_layout::PaneId;
+use blm_ui::{avatar, icons, theme};
+use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
+
+use super::search::Purpose;
+use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls};
+use crate::live::{Live, Playback};
+
+const AVATAR: f32 = 24.0;
+const EMPTY_ICON: f32 = 24.0;
+
+/// 名字和控制条后面渐变的不透明度。
+const SHADE: f32 = 0.75;
+
+/// 窗格在窗口里的位置，单位是逻辑像素。
+#[derive(Clone, Copy)]
+struct Frame {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+/// 生成窗格，标识不存在时返回 `None`。
+pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Option<El> {
+    let is_solo = window.panes.solo() == Some(pane);
+    let frame = if is_solo {
+        Frame {
+            x: 0.0,
+            y: 0.0,
+            width: size.0,
+            height: size.1,
+        }
+    } else {
+        frame(window, pane, size)?
+    };
+
+    let content = match window.panes.get(pane) {
+        Some(live) => live_view(window, pane, live, frame, size.0),
+        None => empty_view(pane),
+    };
+    let titlebar = (frame.y < 1.0).then(|| {
+        el().pin(Some(0.0), Some(0.0), Some(0.0), None)
+            .h(TITLEBAR_HEIGHT)
+            .window_drag()
+    });
+
+    let element = content
+        .absolute(frame.x, frame.y)
+        .size(frame.width, frame.height)
+        .clip_rounded(0.0)
+        .frame_motion(theme::PANE)
+        .paint_order(i16::from(is_solo))
+        .on_secondary_press(move |window: &mut MainWindow, point, _| {
+            window.flyout.close();
+            window.overlay = Some(Overlay::PaneMenu {
+                pane,
+                x: point.x,
+                y: point.y,
+            });
+        })
+        .children(titlebar);
+
+    Some(element)
+}
+
+fn frame(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Option<Frame> {
+    let rect = window.panes.layout().rect(pane)?;
+    // 只在内侧留缝，贴着窗口边缘的一侧不留
+    let inset = |start: f32, length: f32, total: f32| {
+        let from = if start > 0.001 { PANE_GAP / 2.0 } else { 0.0 };
+        let to = if start + length < 0.999 {
+            PANE_GAP / 2.0
+        } else {
+            0.0
+        };
+
+        (start * total + from, length * total - from - to)
+    };
+    let (x, width) = inset(rect.x, rect.width, size.0);
+    let (y, height) = inset(rect.y, rect.height, size.1);
+
+    Some(Frame {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+fn empty_view(pane: PaneId) -> El {
+    col()
+        .key(format!("empty/{pane:?}"))
+        .role("button")
+        .label("添加直播")
+        .focusable(true)
+        .press_on_return()
+        .center()
+        .fill(theme::BACKGROUND)
+        .hover_fill(theme::CARD)
+        .hover_motion(theme::HOVER, theme::HOVER)
+        .cursor(Cursor::Pointer)
+        .on_press(move |window: &mut MainWindow| window.open_search(Purpose::Add(Some(pane))))
+        .child(icon(&icons::PLUS, EMPTY_ICON).color(theme::FAINT))
+}
+
+fn live_view(
+    window: &MainWindow,
+    pane: PaneId,
+    live: &Live,
+    frame: Frame,
+    window_width: f32,
+) -> El {
+    let is_corner = frame.y < 1.0 && frame.x + frame.width > window_width - 1.0;
+    let reserved = if is_corner && window.is_near_top {
+        caption::WIDTH
+    } else {
+        0.0
+    };
+
+    let picture = live.surface().map(|surface| {
+        el().key("picture")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .native_surface(surface, SurfaceFit::Fit)
+    });
+    let danmaku = el()
+        .key("danmaku")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .children(live.danmaku.view());
+
+    el().key(format!("live/{}", live.id.0))
+        .fill(Color::BLACK)
+        .hover_group_shared(hover_group(pane))
+        .on_hover_change(move |window: &mut MainWindow, is_inside, tx| {
+            if is_inside {
+                window.hovered = Some(pane);
+                tx.request_poll();
+            } else if window.hovered == Some(pane) {
+                window.hovered = None;
+            }
+        })
+        .on_double_press(move |window: &mut MainWindow| window.panes.toggle_solo(pane))
+        .on_layout_tx(move |window: &mut MainWindow, [_, _, width, height], tx| {
+            let scale = tx.scale();
+            window.with_live(pane, |live, services| {
+                live.danmaku.resize(width, height);
+                live.resize(pixels(width, scale), pixels(height, scale), services);
+            });
+        })
+        .children(picture)
+        .child(danmaku)
+        .children(status_view(&live.playback))
+        .child(info_view(live, reserved))
+        .child(controls::view(pane, live, frame.width))
+}
+
+/// 窗格和它弹出的面板共用一个悬停状态，鼠标移到面板上时控件不消失。
+pub(super) fn hover_group(pane: PaneId) -> String {
+    format!("pane/{pane:?}")
+}
+
+fn info_view(live: &Live, reserved: f32) -> El {
+    let Some(room) = &live.room else {
+        return el();
+    };
+
+    row()
+        .key("info")
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .center_y()
+        .gap(8.0)
+        .pl(10.0)
+        .pr(10.0 + reserved)
+        .pt(8.0)
+        .pb(20.0)
+        .gradient(Color::BLACK.alpha(SHADE), Color::TRANSPARENT)
+        .group_opacity(0.0, 1.0)
+        .hover_motion(theme::ENTER, theme::EXIT)
+        .child(avatar(&room.name, None, AVATAR))
+        .child(
+            text(room.name.as_str())
+                .font(theme::TEXT_STRONG)
+                .color(theme::FOREGROUND)
+                .nowrap(),
+        )
+        .child(
+            text(room.title.as_str())
+                .font(theme::TEXT_SMALL)
+                .color(theme::FOCUS)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
+}
+
+fn status_view(playback: &Playback) -> Option<El> {
+    let (title, detail) = match playback {
+        Playback::Playing => return None,
+        Playback::Loading => ("正在加载", None),
+        Playback::Paused => ("已暂停", None),
+        Playback::Offline => ("未开播", None),
+        Playback::Reconnecting(reason) => ("正在重连", Some(reason.as_str())),
+    };
+    let detail = detail.map(|detail| {
+        text(detail)
+            .font(theme::TEXT_SMALL)
+            .color(theme::FAINT)
+            .truncate()
+    });
+
+    Some(
+        col()
+            .key("status")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center()
+            .gap(4.0)
+            .px(16.0)
+            .fill(theme::BACKGROUND.alpha(0.6))
+            .child(text(title).font(theme::TEXT).color(theme::MUTED))
+            .children(detail),
+    )
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "先限制为非负数，窗口尺寸远小于 u32 的上限"
+)]
+fn pixels(points: f32, scale: f32) -> u32 {
+    (points * scale).round().max(0.0) as u32
+}

@@ -32,6 +32,9 @@ pub const LIVE: Color = rgb(0xe2588d);
 /// 错误和不能撤销的操作。
 pub const DANGER: Color = rgb(0xf87171);
 
+/// 关闭窗口按钮的悬停底色，和系统一致。
+pub const CLOSE: Color = rgb(0xc42b1c);
+
 /// 键盘焦点的外框。
 pub const FOCUS: Color = rgb(0xd4d4d8);
 
@@ -93,7 +96,7 @@ pub const EXIT: Curve = Curve::tween(0.08, Easing::EASE_IN);
 pub const PANE: Spring = Spring::new(0.16, 0.0);
 
 /// 把 `0xRRGGBB` 换成 Rune 使用的线性颜色。
-const fn rgb(hex: u32) -> Color {
+pub const fn rgb(hex: u32) -> Color {
     let [_, red, green, blue] = hex.to_be_bytes();
 
     Color {

@@ -11,6 +11,13 @@ repository = "https://github.com/YanChenBai/blive-monitor"
 publish = false
 
 [workspace.dependencies]
+anyhow = "1"
+blm-api = { path = "crates/blm-api" }
+blm-danmaku = { path = "crates/blm-danmaku" }
+blm-layout = { path = "crates/blm-layout" }
+blm-player = { path = "crates/blm-player" }
+blm-search = { path = "crates/blm-search" }
+blm-ui = { path = "crates/blm-ui" }
 brotli = "9"
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

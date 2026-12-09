@@ -3,7 +3,11 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod background;
+mod library;
+mod live;
 mod main_window;
+mod panes;
 
 use tracing_subscriber::EnvFilter;
 

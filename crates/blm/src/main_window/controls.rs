@@ -1,0 +1,170 @@
+//! 窗格底部的控制条，鼠标在窗格上时出现。
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use blm_layout::PaneId;
+use blm_ui::{icon_button, icons, theme};
+use rune::{Color, Cursor, El, row, spacer, text};
+
+use super::flyout::{self, Kind};
+use super::{MainWindow, pane};
+use crate::live::{Live, Playback};
+
+/// 窗格比这窄时不显示开播时长。
+const TIME_MIN_WIDTH: f32 = 380.0;
+
+const SHADE: f32 = 0.8;
+const VOLUME_STEP: f32 = 5.0;
+
+pub(super) fn view(pane: PaneId, live: &Live, width: f32) -> El {
+    let time = live
+        .started_at
+        .filter(|_| width >= TIME_MIN_WIDTH)
+        .map(|started_at| {
+            text(format_elapsed(elapsed_since(started_at)))
+                .font(theme::TEXT_SMALL)
+                .color(theme::FOREGROUND)
+                .nowrap()
+                .px(4.0)
+        });
+
+    row()
+        .key("controls")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .center_y()
+        .gap(4.0)
+        .px(8.0)
+        .pt(24.0)
+        .pb(8.0)
+        .gradient(Color::TRANSPARENT, Color::BLACK.alpha(SHADE))
+        .group_opacity(0.0, 1.0)
+        .hover_motion(theme::ENTER, theme::EXIT)
+        .child(pause_button(pane, live))
+        .child(refresh_button(pane))
+        .children(time)
+        .child(spacer())
+        .child(volume_button(pane, live))
+        .child(danmaku_button(pane, live))
+        .children(quality_button(pane, live))
+}
+
+fn pause_button(pane: PaneId, live: &Live) -> El {
+    let (glyph, label) = if live.playback == Playback::Paused {
+        (&icons::PLAY, "继续")
+    } else {
+        (&icons::PAUSE, "暂停")
+    };
+
+    icon_button(key(pane, "pause"), glyph, label).on_press(move |window: &mut MainWindow| {
+        window.with_live(pane, Live::toggle_paused);
+    })
+}
+
+fn refresh_button(pane: PaneId) -> El {
+    icon_button(key(pane, "refresh"), &icons::REFRESH, "刷新").on_press(
+        move |window: &mut MainWindow| {
+            window.with_live(pane, Live::refresh);
+        },
+    )
+}
+
+fn volume_button(pane: PaneId, live: &Live) -> El {
+    let (glyph, label) = if live.volume() == 0 {
+        (&icons::VOLUME_OFF, "取消静音")
+    } else {
+        (&icons::VOLUME, "静音")
+    };
+    let button = icon_button("", glyph, label)
+        .on_press(move |window: &mut MainWindow| {
+            window.with_live(pane, |live, _| live.toggle_muted());
+        })
+        .on_wheel(move |window: &mut MainWindow, event, _| {
+            if !event.momentum && event.dy != 0.0 {
+                window.with_live(pane, |live, _| {
+                    live.change_volume(event.dy.signum() * VOLUME_STEP);
+                });
+            }
+            true
+        });
+
+    flyout::anchor(button, pane, Kind::Volume)
+}
+
+fn danmaku_button(pane: PaneId, live: &Live) -> El {
+    let is_visible = live.danmaku.settings().is_visible;
+    let label = if is_visible {
+        "关闭弹幕"
+    } else {
+        "打开弹幕"
+    };
+    let button = icon_button("", &icons::DANMAKU, label)
+        .opacity(if is_visible { 1.0 } else { 0.5 })
+        .on_press(move |window: &mut MainWindow| {
+            window.with_live(pane, |live, _| {
+                let mut settings = live.danmaku.settings();
+                settings.is_visible = !settings.is_visible;
+                live.danmaku.set_settings(settings);
+            });
+        });
+
+    flyout::anchor(button, pane, Kind::Danmaku)
+}
+
+/// 还没有拿到清晰度列表时不显示。
+fn quality_button(pane: PaneId, live: &Live) -> Option<El> {
+    if live.quality_options().is_empty() {
+        return None;
+    }
+
+    let button = row()
+        .role("button")
+        .label("清晰度")
+        .focusable(true)
+        .center()
+        .h(theme::ICON_BUTTON)
+        .px(8.0)
+        .radius(theme::RADIUS)
+        .cursor(Cursor::Pointer)
+        .hover_fill(theme::VIDEO_HIGHLIGHT)
+        .child(
+            text(live.quality_name())
+                .font(theme::TEXT_SMALL)
+                .color(theme::FOREGROUND)
+                .nowrap(),
+        );
+
+    Some(flyout::anchor(button, pane, Kind::Quality))
+}
+
+fn key(pane: PaneId, name: &str) -> String {
+    format!("{}/{name}", pane::hover_group(pane))
+}
+
+fn elapsed_since(started_at: u64) -> Duration {
+    // 本机时间可能比服务器慢，这时当作刚开播
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH + Duration::from_secs(started_at))
+        .unwrap_or_default()
+}
+
+fn format_elapsed(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elapsed_time_keeps_counting_past_a_day() {
+        let elapsed = Duration::from_secs(25 * 3600 + 61);
+        assert_eq!(format_elapsed(elapsed), "25:01:01");
+    }
+}

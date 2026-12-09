@@ -1,32 +1,318 @@
-//! 主窗口。目前只有空白背景，窗格页完成后接到这里。
+//! 主窗口：状态、后台消息、快捷键，以及各部分界面的组合。
 
-use rune::{App, AppSpec, Cx, El, Titlebar, col, oklch, text};
+mod caption;
+mod controls;
+mod flyout;
+mod menus;
+mod pane;
+mod search;
+
+use std::time::Duration;
+
+use blm_layout::{LayoutError, PaneId, Preset};
+use blm_ui::theme;
+use rune::{
+    App, AppSpec, Color, Cx, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker, el, row, text,
+};
+
+use self::flyout::Flyout;
+use self::search::{Purpose, Search};
+use crate::background::{Message, Services};
+use crate::library::Library;
+use crate::live::{Live, LiveId, LiveMessage, LiveSettings};
+use crate::panes::Panes;
 
 const INITIAL_SIZE: (f32, f32) = (1280.0, 720.0);
+
+/// 窗口顶部这么高的区域相当于标题栏。
 const TITLEBAR_HEIGHT: f32 = 32.0;
+
+/// 相邻窗格之间的缝。
+const PANE_GAP: f32 = 2.0;
+
+const NOTICE_DURATION: Duration = Duration::from_secs(4);
 
 /// 打开主窗口，直到它关闭才返回。
 pub(crate) fn run() {
-    let spec = AppSpec::new("Blive Monitor", INITIAL_SIZE, MainWindow::default, view);
+    let spec = AppSpec {
+        setup: Some(MainWindow::set_up),
+        poll: Some(MainWindow::poll),
+        on_key: Some(MainWindow::handle_key),
+        ..AppSpec::new("Blive Monitor", INITIAL_SIZE, MainWindow::new, view)
+    };
 
-    // TODO: 自己的窗口按钮做好后，用 `controls(false)` 去掉 Rune 画的那一组
     App::new(spec)
-        .titlebar(Titlebar::new(TITLEBAR_HEIGHT))
+        .titlebar(Titlebar::new(TITLEBAR_HEIGHT).controls(false))
         .run();
 }
 
-#[derive(Default)]
-struct MainWindow;
+struct MainWindow {
+    /// 启动后台线程失败时为空，这时只能显示原因。
+    services: Option<Services>,
+    panes: Panes<Live>,
 
-fn view(_window: &MainWindow, _cx: &mut Cx<MainWindow>) -> El {
-    let background = oklch(0.141, 0.005, 285.8);
-    let muted = oklch(0.705, 0.015, 286.1);
+    /// 换到更小的布局时放不下的直播，换回来时恢复。
+    parked: Vec<(u64, LiveSettings)>,
+    library: Library,
+    next_live: u64,
+    size: (f32, f32),
+    overlay: Option<Overlay>,
+    search: Search,
+    flyout: Flyout,
 
-    col()
+    /// 鼠标靠近窗口顶部，显示窗口按钮。
+    is_near_top: bool,
+    hovered: Option<PaneId>,
+    next_tick: f64,
+    notice: Option<Notice>,
+}
+
+/// 盖在窗格上面、一次只能有一个的界面。
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Overlay {
+    Search,
+    PaneMenu { pane: PaneId, x: f32, y: f32 },
+    Layouts { x: f32, y: f32 },
+}
+
+/// 短暂显示的提示。
+struct Notice {
+    text: String,
+    hides_at: f64,
+}
+
+impl MainWindow {
+    fn new() -> Self {
+        Self {
+            services: None,
+            panes: Panes::new(Preset::Four),
+            parked: Vec::new(),
+            library: Library::default(),
+            next_live: 0,
+            size: INITIAL_SIZE,
+            overlay: None,
+            search: Search::default(),
+            flyout: Flyout::default(),
+            is_near_top: false,
+            hovered: None,
+            next_tick: 0.0,
+            notice: None,
+        }
+    }
+
+    fn set_up(&mut self, waker: Waker) {
+        match Services::new(waker) {
+            Ok(services) => self.services = Some(services),
+            Err(error) => {
+                tracing::error!("启动失败：{error:#}");
+                self.notice = Some(Notice {
+                    text: format!("启动失败：{error:#}"),
+                    hides_at: f64::INFINITY,
+                });
+            }
+        }
+    }
+
+    /// 处理后台消息、播放器事件和定时，有变化时返回 `true`。
+    fn poll(&mut self, seconds: f64, tx: &mut Tx) -> bool {
+        let mut has_changed = self.receive_messages();
+
+        if let Some(services) = &self.services {
+            for live in self.panes.contents_mut() {
+                has_changed |= live.poll_player(services);
+            }
+        }
+
+        if self
+            .notice
+            .take_if(|notice| notice.hides_at <= seconds)
+            .is_some()
+        {
+            has_changed = true;
+        }
+
+        // 开播时长每秒变化，只在看得见时刷新
+        if self.hovered.is_some() && seconds >= self.next_tick {
+            self.next_tick = seconds + 1.0;
+            tx.wake_at(self.next_tick);
+            has_changed = true;
+        }
+
+        has_changed
+    }
+
+    fn receive_messages(&mut self) -> bool {
+        let Some(services) = &self.services else {
+            return false;
+        };
+
+        let mut has_changed = false;
+        while let Some(Message::Live(id, message)) = services.background.next_message() {
+            // 已经移出的直播可能还有消息在路上
+            let Some(pane) = self.panes.find(|live| live.id == id) else {
+                continue;
+            };
+            if let LiveMessage::Room(room) = &message {
+                self.library.insert(room.clone());
+            }
+            if let Some(live) = self.panes.get_mut(pane) {
+                live.receive(message, services);
+            }
+            has_changed = true;
+        }
+
+        has_changed
+    }
+
+    fn handle_key(&mut self, event: &KeyEvent, _tx: &mut Tx) -> bool {
+        match event.key {
+            Key::Command('k') => {
+                self.open_search(Purpose::Add(None));
+                true
+            }
+            Key::Escape if self.panes.solo().is_some() => {
+                self.panes.leave_solo();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn open_search(&mut self, purpose: Purpose) {
+        self.search = Search::new(purpose);
+        self.flyout.close();
+        self.overlay = Some(Overlay::Search);
+    }
+
+    fn close_overlay(&mut self) {
+        self.overlay = None;
+    }
+
+    fn show_notice(&mut self, text: impl Into<String>, tx: &mut Tx) {
+        let hides_at = tx.clock() + NOTICE_DURATION.as_secs_f64();
+        tx.wake_at(hides_at);
+        self.notice = Some(Notice {
+            text: text.into(),
+            hides_at,
+        });
+    }
+
+    /// 播放直播间。已经在播放时不重复打开，只提示。
+    fn play(&mut self, room_id: u64, purpose: Purpose, tx: &mut Tx) {
+        let room_id = self.library.find(room_id).map_or(room_id, |room| room.id);
+        if self.panes.find(|live| live.is_room(room_id)).is_some() {
+            self.panes.leave_solo();
+            self.show_notice("这个直播间已经在播放", tx);
+            return;
+        }
+
+        let pane = match purpose {
+            Purpose::Replace(pane) => Ok(pane),
+            Purpose::Add(preferred) => self.panes.vacancy(preferred, self.size),
+        };
+        match pane {
+            Ok(pane) => self.start(pane, room_id, LiveSettings::default()),
+            Err(LayoutError::Full) => self.show_notice("窗格已满，请先移出一个", tx),
+            Err(error) => {
+                tracing::error!("放入窗格失败：{error}");
+                self.show_notice("没有可用的窗格", tx);
+            }
+        }
+    }
+
+    fn start(&mut self, pane: PaneId, room_id: u64, settings: LiveSettings) {
+        let Some(services) = &self.services else {
+            return;
+        };
+
+        let id = LiveId(self.next_live);
+        self.next_live += 1;
+        self.panes
+            .put(pane, Live::start(id, room_id, settings, services));
+    }
+
+    /// 换布局。放不下的直播停止播放但会记住，有空窗格时恢复。
+    fn apply_preset(&mut self, preset: Preset) {
+        let excess = self.panes.apply(preset);
+        let excess = excess.iter().map(|live| (live.room_id, live.settings()));
+        self.parked.splice(0..0, excess);
+
+        let vacancies: Vec<_> = self
+            .panes
+            .layout()
+            .panes()
+            .iter()
+            .map(blm_layout::Pane::id)
+            .filter(|pane| self.panes.get(*pane).is_none())
+            .collect();
+        let restored = self.parked.len().min(vacancies.len());
+        let parked: Vec<_> = self.parked.drain(..restored).collect();
+        for (pane, (room_id, settings)) in vacancies.into_iter().zip(parked) {
+            self.start(pane, room_id, settings);
+        }
+    }
+
+    /// 对窗格里的直播执行操作，空窗格忽略。
+    fn with_live(&mut self, pane: PaneId, action: impl FnOnce(&mut Live, &Services)) {
+        if let (Some(live), Some(services)) = (self.panes.get_mut(pane), &self.services) {
+            action(live, services);
+        }
+    }
+}
+
+fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
+    let size = cx.window_size();
+    let panes = window
+        .panes
+        .layout()
+        .panes()
+        .iter()
+        .filter_map(|pane| pane::view(window, pane.id(), size));
+
+    el().key("window")
         .w_full()
         .h_full()
-        .center()
-        .fill(background)
-        .window_drag()
-        .child(text("Blive Monitor").color(muted))
+        .fill(Color::BLACK)
+        .on_layout(|window: &mut MainWindow, [_, _, width, height]| {
+            window.size = (width, height);
+        })
+        .children(panes)
+        .child(caption::view(window, cx.is_maximized()))
+        .children(flyout::view(window))
+        .children(overlay_view(window))
+        .children(window.notice.as_ref().map(notice_view))
 }
+
+fn overlay_view(window: &MainWindow) -> Vec<El> {
+    match window.overlay {
+        None => Vec::new(),
+        Some(Overlay::Search) => vec![search::view(window)],
+        Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
+        Some(Overlay::Layouts { x, y }) => menus::layouts(x, y),
+    }
+}
+
+fn notice_view(notice: &Notice) -> El {
+    let label = row()
+        .px(16.0)
+        .py(10.0)
+        .radius(theme::RADIUS_POPOVER)
+        .fill(theme::BACKGROUND)
+        .border(1.0, theme::BORDER)
+        .child(
+            text(notice.text.as_str())
+                .font(theme::TEXT)
+                .color(theme::FOREGROUND),
+        );
+
+    row()
+        .key("notice")
+        .pin(Some(0.0), None, Some(0.0), Some(48.0))
+        .justify_center()
+        .transition(Transition::opacity())
+        .transition_motion(theme::ENTER, theme::EXIT)
+        .child(label)
+}
+
+#[cfg(test)]
+mod tests;
