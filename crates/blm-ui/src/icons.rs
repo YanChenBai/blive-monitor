@@ -80,6 +80,9 @@ icons! {
     /// 表情
     EMOTICON = "emoticon";
 
+    /// 最近用过
+    RECENT = "recent";
+
     /// 向左
     ARROW_LEFT = "arrow-left";
 
