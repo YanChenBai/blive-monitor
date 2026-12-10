@@ -22,7 +22,28 @@ pub fn popover<S: 'static>(
     content: El,
     close: impl Fn(&mut S) + 'static,
 ) -> El {
-    surface(content, side, align)
+    floating(
+        key,
+        anchor,
+        side,
+        align,
+        surface(content, side, align),
+        close,
+    )
+}
+
+/// 和 [`popover`] 一样出现在 `anchor` 旁边, 但不加弹层的底板
+///
+/// 用于本身已经有外观的内容, 例如一条胶囊, 套上底板会多出一层
+pub fn floating<S: 'static>(
+    key: impl Into<String>,
+    anchor: impl Into<String>,
+    side: Side,
+    align: Align,
+    content: El,
+    close: impl Fn(&mut S) + 'static,
+) -> El {
+    pop(content, side, align)
         .key(key)
         .anchored_fit(anchor, side, align, GAP)
         .modal(true, close)
@@ -36,11 +57,16 @@ pub fn surface(content: El, side: Side, align: Align) -> El {
     let panel = col()
         .radius(theme::RADIUS_POPOVER)
         .padding(theme::POPOVER_PADDING)
-        .transition(Transition::scale_anchor(POP_SCALE, grow_from(side, align)))
-        .transition_motion(theme::POP, theme::EXIT)
         .child(content);
 
-    glass(panel, Glass::Regular)
+    glass(pop(panel, side, align), Glass::Regular)
+}
+
+/// 从靠近锚点的地方长出来的出现动画
+fn pop(element: El, side: Side, align: Align) -> El {
+    element
+        .transition(Transition::scale_anchor(POP_SCALE, grow_from(side, align)))
+        .transition_motion(theme::POP, theme::EXIT)
 }
 
 /// 弹层缩放的中心, 在靠近锚点的边上, 用弹层自身的比例表示
