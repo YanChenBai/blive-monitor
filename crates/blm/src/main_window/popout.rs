@@ -149,7 +149,7 @@ fn live_of(key: &str) -> Option<LiveId> {
 fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
     cx.help_look(theme::help_look());
 
-    let root = el().key("popout").w_full().h_full().fill(Color::BLACK);
+    let root = controls::reveal_on_move(el().key("popout").w_full().h_full().fill(Color::BLACK));
     // 直播刚被放回或关掉时窗口还没来得及关, 先画黑色
     let Some(popout) = cx
         .window_key()
@@ -242,5 +242,18 @@ mod tests {
     #[test]
     fn other_window_keys_have_no_live() {
         assert_eq!(live_of("main"), None);
+    }
+
+    #[test]
+    fn moving_the_pointer_in_a_popout_reveals_hidden_controls() {
+        let mut window = MainWindow::new();
+        window.auto_hide.poll(1000.0, true);
+        let mut runtime = rune::Runtime::new(window, view, SIZE, rune::Env::new(true, 1.0));
+        runtime.frame(0.0);
+
+        runtime.pointer_move(100.0, 100.0);
+        runtime.frame(0.016);
+
+        assert!(!runtime.state.auto_hide.is_hidden());
     }
 }

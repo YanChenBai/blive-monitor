@@ -709,16 +709,7 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .iter()
         .filter_map(|pane| pane::view(window, pane.id(), size));
 
-    let page = el()
-        .key("page")
-        .w_full()
-        .h_full()
-        .on_pointer_move_local(|window: &mut MainWindow, _, tx: &mut Tx| {
-            // 大多数移动不改变界面, 不需要重新生成
-            if !window.auto_hide.pointer_moved(tx.clock()) {
-                tx.live_only();
-            }
-        })
+    let page = controls::reveal_on_move(el().key("page").w_full().h_full())
         .children(panes)
         .children(divider::view(window, size))
         .children(rearrange::view(window, size))

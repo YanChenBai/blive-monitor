@@ -79,6 +79,18 @@ impl AutoHide {
     }
 }
 
+/// 鼠标在 `element` 上移动时, 重新显示自动隐藏了的控件
+///
+/// 主窗口和独立窗口都要有; 少了它, 控件隐藏后在这个窗口里移动鼠标也不会出来, 也点不到
+pub(super) fn reveal_on_move(element: El) -> El {
+    element.on_pointer_move_local(|window: &mut MainWindow, _, tx: &mut Tx| {
+        // 大多数移动不改变界面, 不需要重新生成
+        if !window.auto_hide.pointer_moved(tx.clock()) {
+            tx.live_only();
+        }
+    })
+}
+
 /// 生成控制条
 ///
 /// 左边是播放控制, 中间是发弹幕的输入框, 右边是声音, 弹幕和清晰度
