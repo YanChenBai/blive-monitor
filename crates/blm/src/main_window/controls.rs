@@ -5,9 +5,12 @@ use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
 use rune::text::measure;
 use rune::{El, Tx, row, spacer};
 
+use self::fit::{Optional, Sizes};
 use super::flyout::{self, Kind};
 use super::{MainWindow, Overlay, composer, pane};
 use crate::live::{Live, Playback};
+
+mod fit;
 
 /// 窗格比这窄时不显示开播时长
 const TIME_MIN_WIDTH: f32 = 480.0;
@@ -17,6 +20,9 @@ const TIME_PADDING: f32 = 8.0;
 
 /// 比全是 0 的宽度多留的空间, 有的数字比 0 宽一点
 const TIME_SLACK: f32 = 4.0;
+
+/// 清晰度按钮文字两边的空白, 和胶囊里的文字按钮一致
+const QUALITY_PADDING: f32 = 12.0;
 
 /// 胶囊和窗格边缘的距离
 const MARGIN: f32 = 10.0;
@@ -86,14 +92,36 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
     let time = live
         .started_at
         .filter(|_| width >= TIME_MIN_WIDTH)
-        .map(|started_at| time_view(&format_elapsed(elapsed_since(started_at))));
-    let playback = [pause_button(pane, live), refresh_button(pane)]
+        .map(|started_at| format_elapsed(elapsed_since(started_at)));
+    let quality = quality_button(pane, live);
+    let compose = composer::compose_button(pane, live, width);
+    let sizes = Sizes {
+        time: time.as_deref().map(time_width),
+        quality: quality
+            .is_some()
+            .then(|| quality_width(live.quality_name())),
+        has_compose: compose.is_some(),
+        margin: MARGIN,
+    };
+    let kept = fit::kept(width, &sizes);
+    let has = |part: Optional| kept.contains(&part);
+
+    let playback = [Some(pause_button(pane, live))]
         .into_iter()
-        .chain(time);
-    let settings = composer::compose_button(pane, live, width)
-        .into_iter()
-        .chain([volume_button(pane, live), danmaku_button(pane, live)])
-        .chain(quality_button(pane, live));
+        .chain([
+            has(Optional::Refresh).then(|| refresh_button(pane)),
+            time.filter(|_| has(Optional::Time))
+                .map(|time| time_view(&time)),
+        ])
+        .flatten();
+    let settings = [
+        compose,
+        has(Optional::Volume).then(|| volume_button(pane, live)),
+        has(Optional::Danmaku).then(|| danmaku_button(pane, live)),
+        quality.filter(|_| has(Optional::Quality)),
+    ]
+    .into_iter()
+    .flatten();
 
     let input = composer::view(window, pane, live, width);
     // 正在输入, 或者开着输入框旁边的弹层时一直显示, 鼠标移开也不消失;
@@ -231,6 +259,13 @@ fn elapsed_since(started_at: u64) -> Duration {
 ///
 /// 用等宽数字; 字体不支持时, 按全是 0 的宽度占位
 fn time_view(label: &str) -> El {
+    capsule_text(label)
+        .font_features([(*b"tnum", 1)])
+        .min_w(time_width(label))
+}
+
+/// 时长占的宽度: 按全是 0 的宽度算, 数字变化时不跟着变
+fn time_width(label: &str) -> f32 {
     let placeholder: String = label
         .chars()
         .map(|character| {
@@ -243,9 +278,14 @@ fn time_view(label: &str) -> El {
         .collect();
     let (width, _) = measure(&placeholder, &[], theme::TEXT_STRONG, None);
 
-    capsule_text(label)
-        .font_features([(*b"tnum", 1)])
-        .min_w(width + TIME_SLACK + TIME_PADDING * 2.0)
+    width + TIME_SLACK + TIME_PADDING * 2.0
+}
+
+/// 清晰度按钮的宽度, 和 [`capsule_button`] 的文字和边距一致
+fn quality_width(name: &str) -> f32 {
+    let (width, _) = measure(name, &[], theme::TEXT_STRONG, None);
+
+    width + QUALITY_PADDING * 2.0
 }
 
 /// 显示为 `时:分:秒`, 超过一天时小时继续增加
