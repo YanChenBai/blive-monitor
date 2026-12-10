@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use rune::{NativeSurface, Waker};
 
+use super::fit::fitted;
 use super::{EndReason, PlayerEvent, PlayerOptions, PlayerStats, Source};
 use crate::error::PlayerError;
 use crate::mpv::{Mpv, MpvEvent};
@@ -41,7 +42,7 @@ const UNUSED_FEATURES: [&str; 13] = [
 
 /// 拖动分隔线时大小一直在变, 停下来再重建纹理
 ///
-/// 期间由 Rune 缩放旧画面
+/// 期间由 Rune 缩放旧画面; 纹理和视频比例一致, 缩放出来的画面跟着窗格变大变小
 const RESIZE_DELAY: Duration = Duration::from_millis(120);
 
 /// 没有空闲纹理时, 隔这么久再试一次重画
@@ -116,8 +117,11 @@ pub(super) struct Worker<'a> {
     /// 和界面共用的统计
     stats: Arc<Mutex<PlayerStats>>,
 
-    /// 等待大小稳定后执行的缩放
-    pending_resize: Option<PendingResize>,
+    /// 窗格占的像素大小, 纹理按视频比例放进去
+    area: (u32, u32),
+
+    /// 到这个时间按 `area` 和视频大小重建纹理, 没有要做的缩放时为空
+    resize_due: Option<Instant>,
 
     /// 没有新画面也要重画一次
     needs_redraw: bool,
@@ -168,7 +172,8 @@ impl<'a> Worker<'a> {
             notifier,
             surface,
             stats,
-            pending_resize: None,
+            area: INITIAL_SIZE,
+            resize_due: None,
             needs_redraw: false,
             video_size: (0, 0),
             reported_size: (0, 0),
@@ -207,11 +212,8 @@ impl<'a> Worker<'a> {
                 self.mpv.command(&["set", "volume", &volume])
             }
             Command::SetSize(width, height) => {
-                let due = Instant::now() + RESIZE_DELAY;
-                self.pending_resize = Some(PendingResize {
-                    size: (width, height),
-                    due,
-                });
+                self.area = (width, height);
+                self.resize_due = Some(Instant::now() + RESIZE_DELAY);
 
                 Ok(())
             }
@@ -290,16 +292,23 @@ impl<'a> Worker<'a> {
 
         self.reported_size = self.video_size;
         self.notifier.send(PlayerEvent::VideoSize { width, height });
+
+        // 视频比例变了, 纹理马上跟着变; 已经在等缩放时不提前
+        self.resize_due.get_or_insert_with(Instant::now);
     }
 
     /// 大小稳定后重建输出
     fn apply_resize(&mut self) -> Result<(), PlayerError> {
         let now = Instant::now();
-        let Some(pending) = self.pending_resize.take_if(|pending| pending.due <= now) else {
+        if self.resize_due.take_if(|due| *due <= now).is_none() {
             return Ok(());
-        };
+        }
 
-        self.output.resize(pending.size)?;
+        let video = (
+            u32::try_from(self.reported_size.0).unwrap_or(0),
+            u32::try_from(self.reported_size.1).unwrap_or(0),
+        );
+        self.output.resize(fitted(video, self.area))?;
         // 暂停时 mpv 不会再给新画面, 要主动按新大小重画; 还没有视频时不画, 免得盖上黑底
         self.needs_redraw = self.reported_size != (0, 0);
 
@@ -327,9 +336,8 @@ impl<'a> Worker<'a> {
     /// 睡到有命令, 事件, 新画面, 或者到了该重建纹理的时间
     fn wait(&self) {
         let resize_delay = self
-            .pending_resize
-            .as_ref()
-            .map(|pending| pending.due.saturating_duration_since(Instant::now()));
+            .resize_due
+            .map(|due| due.saturating_duration_since(Instant::now()));
         let redraw_delay = self.needs_redraw.then_some(REDRAW_DELAY);
 
         match resize_delay.into_iter().chain(redraw_delay).min() {
@@ -342,15 +350,6 @@ impl<'a> Worker<'a> {
     fn update_stats(&self, update: impl FnOnce(&mut PlayerStats)) {
         update(&mut self.stats.lock().unwrap_or_else(PoisonError::into_inner));
     }
-}
-
-/// 等待执行的缩放
-struct PendingResize {
-    /// 新的像素大小
-    size: (u32, u32),
-
-    /// 到这个时间还没有变化就执行
-    due: Instant,
 }
 
 /// mpv 选项里的布尔值

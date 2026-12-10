@@ -2,6 +2,7 @@
 //!
 //! 每个播放器一个线程, libmpv 的调用全部在里面, 界面线程只收发消息
 
+mod fit;
 mod worker;
 
 use std::sync::mpsc::{self, Receiver, Sender};
