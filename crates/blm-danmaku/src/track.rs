@@ -34,8 +34,10 @@ pub struct TrackOptions {
     /// 字号, 范围为 `12.0..=36.0`, 单位为像素
     pub font_size: f32,
 
-    /// 一条弹幕从右侧进入到完全离开左侧所用的时间
-    pub duration: Duration,
+    /// 每秒移动的像素数
+    ///
+    /// 所有弹幕一样快, 不随窗格宽度和弹幕长短变化, 大小窗格并排时看起来一致
+    pub speed: f32,
 }
 
 /// 新弹幕被放入的行及其纵坐标
@@ -45,6 +47,9 @@ pub struct Placement {
 
     /// 弹幕顶边距窗格顶部的像素数
     pub top: f32,
+
+    /// 从右侧进入到完全离开左侧所用的时间, 由宽度和速度算出
+    pub duration: Duration,
 }
 
 /// 一条弹幕在当前帧的位置及其内容引用
@@ -73,8 +78,8 @@ pub struct Track<T> {
     /// 窗格的像素宽度, 无效时为 0
     width: f64,
 
-    /// 新弹幕穿过窗格的时间
-    duration: Duration,
+    /// 新弹幕每秒移动的像素数, 无效时为 0
+    speed: f64,
 
     /// 已经推进到的时间, 只在清空时归零
     now: Duration,
@@ -89,7 +94,7 @@ impl<T> Track<T> {
             row_count: 0,
             row_height: 0.0,
             width: 0.0,
-            duration: Duration::ZERO,
+            speed: 0.0,
             now: Duration::ZERO,
         };
         track.resize(options);
@@ -101,18 +106,14 @@ impl<T> Track<T> {
     /// `text_width` 是弹幕的实测宽度, 单位为像素, 必须为有限正数
     pub fn push(&mut self, now: Duration, text_width: f32, item: T) -> Option<Placement> {
         self.advance(now);
-        if self.width == 0.0
-            || self.duration.is_zero()
-            || !text_width.is_finite()
-            || text_width <= 0.0
-        {
+        if self.width == 0.0 || self.speed == 0.0 || !text_width.is_finite() || text_width <= 0.0 {
             return None;
         }
 
         let text_width = f64::from(text_width);
-        let travel = self.width + text_width;
-        let duration_seconds = self.duration.as_secs_f64();
-        let time_to_left = duration_seconds * (self.width / travel);
+        let duration_seconds = (self.width + text_width) / self.speed;
+        let duration = Duration::from_secs_f64(duration_seconds);
+        let time_to_left = self.width / self.speed;
         let now = self.now;
         let width = self.width;
 
@@ -130,7 +131,7 @@ impl<T> Track<T> {
             entries.push_back(Entry {
                 item,
                 started_at: now,
-                duration: self.duration,
+                duration,
                 duration_seconds,
                 start_width: width,
                 text_width,
@@ -138,6 +139,7 @@ impl<T> Track<T> {
             return Some(Placement {
                 row,
                 top: row_top(row, self.row_height),
+                duration,
             });
         }
 
@@ -172,7 +174,7 @@ impl<T> Track<T> {
 
     /// 更新视口并清除放不下的行
     ///
-    /// 保留下来的弹幕沿原横向轨迹移动, 避免缩放时跳动或重叠; 裁剪范围和行位置立即更新, 原有弹幕继续使用入轨时的实测宽度和时长
+    /// 保留下来的弹幕沿原横向轨迹移动, 避免缩放时跳动或重叠; 裁剪范围和行位置立即更新, 原有弹幕继续使用入轨时的实测宽度和速度
     pub fn resize(&mut self, options: TrackOptions) {
         let font_size = if options.font_size.is_nan() {
             MIN_FONT_SIZE
@@ -196,7 +198,11 @@ impl<T> Track<T> {
         } else {
             0.0
         };
-        self.duration = options.duration;
+        self.speed = if options.speed.is_finite() {
+            f64::from(options.speed.max(0.0))
+        } else {
+            0.0
+        };
     }
 
     /// 清空所有弹幕, 并允许下一条弹幕从新的时间基准开始

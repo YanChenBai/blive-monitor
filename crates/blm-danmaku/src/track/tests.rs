@@ -9,21 +9,55 @@ fn options() -> TrackOptions {
         height: 200.0,
         rows: 1,
         font_size: 20.0,
-        duration: Duration::from_secs(6),
+        speed: 100.0,
     }
 }
 
-/// 长弹幕走得更快, 会追上前一条时不能放进同一行
+/// 一秒后弹幕的左边缘在哪
+fn left_after_one_second(width: f32, text_width: f32) -> Option<f32> {
+    let mut track = Track::new(TrackOptions { width, ..options() });
+    track.push(Duration::ZERO, text_width, ())?;
+
+    track
+        .visible(Duration::from_secs(1))
+        .next()
+        .map(|entry| entry.left)
+}
+
 #[test]
-fn push_rejects_faster_item_that_would_catch_previous_item() {
+fn items_move_as_fast_in_wide_panes_as_in_narrow_ones() {
+    let narrow = left_after_one_second(320.0, 80.0).map(|left| 320.0 - left);
+    let wide = left_after_one_second(1280.0, 80.0).map(|left| 1280.0 - left);
+
+    assert_eq!(narrow, wide);
+}
+
+#[test]
+fn long_items_move_as_fast_as_short_ones() {
+    assert_eq!(
+        left_after_one_second(320.0, 280.0),
+        left_after_one_second(320.0, 80.0)
+    );
+}
+
+#[test]
+fn push_returns_the_time_to_cross_the_pane() {
+    let mut track = Track::new(options());
+    let placement = track.push(Duration::ZERO, 80.0, ());
+
+    assert_eq!(
+        placement.map(|placement| placement.duration),
+        Some(Duration::from_secs(4))
+    );
+}
+
+/// 前一条还没完全进入画面时, 同一行放不下新的
+#[test]
+fn push_rejects_item_while_previous_is_still_entering() {
     let mut track = Track::new(options());
     assert!(track.push(Duration::ZERO, 80.0, "前").is_some());
 
-    assert!(
-        track
-            .push(Duration::from_millis(1500), 280.0, "后")
-            .is_none()
-    );
+    assert!(track.push(Duration::from_millis(500), 80.0, "后").is_none());
 }
 
 /// 同一行的两条弹幕在整个过程中都不重叠
@@ -33,7 +67,8 @@ fn visible_keeps_two_items_apart_until_the_first_leaves() {
     assert!(track.push(Duration::ZERO, 80.0, "前").is_some());
     assert!(track.push(Duration::from_secs(3), 280.0, "后").is_some());
 
-    for elapsed_ms in (3000..6000).step_by(25) {
+    // 前一条在第 4 秒完全离开
+    for elapsed_ms in (3000..4000).step_by(25) {
         let mut visible = track.visible(Duration::from_millis(elapsed_ms));
         let first = visible
             .next()
@@ -54,7 +89,7 @@ fn visible_keeps_two_items_apart_until_the_first_leaves() {
 fn push_reuses_occupied_row_after_the_entry_moves_far_enough() {
     let mut track = Track::new(options());
     assert!(track.push(Duration::ZERO, 80.0, ()).is_some());
-    assert!(track.push(Duration::from_secs(1), 80.0, ()).is_none());
+    assert!(track.push(Duration::from_millis(500), 80.0, ()).is_none());
 
     let placement = track.push(Duration::from_secs(2), 80.0, ());
 
@@ -149,12 +184,12 @@ fn visible_keeps_finite_position_when_time_goes_backwards() {
 
 #[test]
 fn visible_clears_item_at_the_end_of_its_duration() {
-    let options = options();
-    let duration = options.duration;
-    let mut track = Track::new(options);
-    assert!(track.push(Duration::ZERO, 80.0, ()).is_some());
+    let mut track = Track::new(options());
+    let duration = track
+        .push(Duration::ZERO, 80.0, ())
+        .map(|placement| placement.duration);
 
-    assert_eq!(track.visible(duration).count(), 0);
+    assert!(duration.is_some_and(|duration| track.visible(duration).count() == 0));
     assert!(track.is_empty());
 }
 

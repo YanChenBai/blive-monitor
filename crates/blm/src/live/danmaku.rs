@@ -16,8 +16,10 @@ use self::segments::Segment;
 use super::DanmakuSettings;
 use crate::pictures::Pictures;
 
-/// 从右侧出现到完全离开左侧的时间
-const DURATION: Duration = Duration::from_secs(9);
+/// 弹幕每秒移动的逻辑像素数
+///
+/// 所有窗格用同一个速度, 并排的大小窗格里弹幕一样快; 大约是原来 9 秒穿过 1080 宽窗格的速度
+const SPEED: f32 = 140.0;
 
 /// 飞完之后再留这么久才删除
 ///
@@ -108,6 +110,9 @@ struct Flying {
     ///
     /// 窗格变化后仍按它运动, 避免跳动
     pane_width: f32,
+
+    /// 从右侧出现到完全离开左侧的时间
+    duration: Duration,
 
     /// 可以删除的时间, 从 `epoch` 算起
     expires_at: Duration,
@@ -275,7 +280,8 @@ impl DanmakuLayer {
             top: placement.top,
             width,
             pane_width: self.width,
-            expires_at: now + DURATION + LINGER,
+            duration: placement.duration,
+            expires_at: now + placement.duration + LINGER,
         });
         self.next_id += 1;
     }
@@ -292,8 +298,8 @@ impl Flying {
     fn view(&self, pictures: Option<&Pictures>) -> El {
         // 滑动的距离以元素宽度为单位, 所以外层和窗格一样宽
         let end = -self.width / self.pane_width.max(1.0);
-        let slide =
-            LoopSpec::slide(DURATION.as_secs_f64(), [1.0, 0.0], [end, 0.0]).easing(Easing::LINEAR);
+        let slide = LoopSpec::slide(self.duration.as_secs_f64(), [1.0, 0.0], [end, 0.0])
+            .easing(Easing::LINEAR);
 
         let content = match &self.content {
             Content::Text(segments) => self.text_view(segments, pictures),
@@ -440,7 +446,7 @@ fn track_options(settings: DanmakuSettings, width: f32, height: f32) -> TrackOpt
         height,
         rows: settings.rows,
         font_size: settings.font_size,
-        duration: DURATION,
+        speed: SPEED,
     }
 }
 
