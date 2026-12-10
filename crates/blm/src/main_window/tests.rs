@@ -587,19 +587,24 @@ fn controls_rest_hidden_when_the_pointer_is_elsewhere() {
     assert!(controls::rest_opacity(&runtime.state, live_id).abs() < f32::EPSILON);
 }
 
-/// 窄到放不下全部顶部按钮的窗口
-fn narrow_runtime() -> Runtime<MainWindow> {
-    // 窗格页在最小宽度 480 时正好放得下, 用更窄的宽度
-    let size = (400.0, MIN_SIZE.1);
+/// 窄到放不下全部顶部按钮的窗口, 停在 `page`
+fn narrow_runtime_on(page: Page, width: f32) -> Runtime<MainWindow> {
+    let size = (width, MIN_SIZE.1);
 
     // 测试里的 Runtime 不回调 on_layout, 窗口大小直接给
     let mut window = MainWindow::new();
     window.size = size;
+    window.page = page;
     let mut runtime = Runtime::new(window, view, size, Env::new(true, 1.0));
     runtime.frame(0.0);
     runtime.frame(0.016);
 
     runtime
+}
+
+/// 窗格页在最小宽度 480 时正好放得下, 用更窄的宽度
+fn narrow_runtime() -> Runtime<MainWindow> {
+    narrow_runtime_on(Page::Panes, 400.0)
 }
 
 #[test]
@@ -620,4 +625,18 @@ fn more_menu_lists_the_collapsed_buttons() {
     runtime.click("caption/more");
     runtime.settle_all();
     assert!(runtime.find("caption/more/Pin").is_some());
+}
+
+#[test]
+fn narrow_rooms_page_collapses_its_actions_in_their_own_capsule() {
+    let runtime = narrow_runtime_on(Page::Rooms, MIN_SIZE.0);
+    assert!(runtime.find("caption/actions/more").is_some() && runtime.find("rooms/add").is_none());
+}
+
+#[test]
+fn actions_menu_lists_the_page_actions() {
+    let mut runtime = narrow_runtime_on(Page::Rooms, MIN_SIZE.0);
+    runtime.click("caption/actions/more");
+    runtime.settle_all();
+    assert!(runtime.find("caption/more/Add").is_some());
 }

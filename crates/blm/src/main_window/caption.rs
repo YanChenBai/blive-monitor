@@ -2,7 +2,7 @@ use blm_ui::{capsule, icon_button, icons, pressable, selected, theme};
 use rune::text::measure;
 use rune::{El, Icon, Transition, Tx, el, row, spacer, text};
 
-use self::more::Extra;
+use self::more::{Collapsed, Extra, Menu};
 use super::rooms::{self, Page};
 use super::search::Purpose;
 use super::{MainWindow, Overlay};
@@ -24,11 +24,10 @@ const DIVIDER_HEIGHT: f32 = 18.0;
 /// 账号头像的大小
 const AVATAR: f32 = 26.0;
 
-/// "更多"按钮的标识, 收起的按钮列成的菜单挂在它下面
-const MORE_KEY: &str = "caption/more";
-
 /// 布局按钮的标识, 布局弹层挂在它下面
-const LAYOUT_KEY: &str = "caption/layout";
+///
+/// 窗格页只有这一个操作, 收起也省不出地方, 所以它一直在
+pub(super) const LAYOUT_KEY: &str = "caption/layout";
 
 /// 左边胶囊里换页标签的数量
 const PAGES: u8 = 2;
@@ -82,17 +81,13 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
     let pin =
         icon_button("caption/pin", &icons::PIN, pin_label).on_press(MainWindow::toggle_on_top);
     let pin = selected(pin, window.is_on_top);
-    let more = icon_button(MORE_KEY, &icons::MORE, "更多").on_press(|window: &mut MainWindow| {
-        window.flyout.close();
-        window.overlay = Some(Overlay::CaptionMenu);
-    });
-    let more = selected(more, window.overlay == Some(Overlay::CaptionMenu));
+    let more = more_button(window, Menu::Buttons);
     let [minimize, maximize, close] = window_buttons(is_maximized);
 
     // 布局弹层和更多菜单挂在按钮下面, 打开时按钮不能消失
     let is_choosing_layout = matches!(
         window.overlay,
-        Some(Overlay::Layouts { at: None } | Overlay::CaptionMenu)
+        Some(Overlay::Layouts { at: None } | Overlay::CaptionMenu(_))
     );
     let is_visible = window.is_near_top
         || is_choosing_layout
@@ -101,14 +96,14 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
     let opacity = if is_visible { 1.0 } else { 0.0 };
     let fade = |capsule: El| capsule.opacity(opacity).opacity_motion(theme::ENTER);
     let pages = fade(capsule("caption/pages", [panes, rooms]).frame_motion(theme::POP));
-    // 窗口窄时不常用的按钮收进"更多"菜单, 放不下的按钮不显示
-    let hidden = hidden(window);
-    let is_shown = |extra: Extra| !hidden.contains(&extra);
-    let actions: Vec<_> = page_actions(window)
-        .into_iter()
-        .filter(|(extra, _)| is_shown(*extra))
-        .map(|(_, button)| button)
-        .collect();
+    // 窗口窄时当前页的操作在自己的胶囊里收成省略号, 还不够再收常驻胶囊里的
+    let collapsed = collapsed(window);
+    let is_shown = |extra: Extra| !collapsed.buttons.contains(&extra);
+    let actions = if collapsed.actions {
+        vec![more_button(window, Menu::Actions)]
+    } else {
+        page_actions(window)
+    };
     let actions = (!actions.is_empty()).then(|| {
         let capsule = fade(capsule("caption/actions", actions));
         row().child(capsule).child(el().w(CAPSULE_SPACING))
@@ -119,7 +114,7 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         is_shown(Extra::Search).then_some(search),
         is_shown(Extra::Mixer).then_some(mixer),
         is_shown(Extra::Pin).then_some(pin),
-        (!hidden.is_empty()).then_some(more),
+        (!collapsed.buttons.is_empty()).then_some(more),
         Some(minimize),
         Some(maximize),
         Some(close),
@@ -156,9 +151,23 @@ fn window_buttons(is_maximized: bool) -> [El; 3] {
     ]
 }
 
-/// 窗口放不下, 收进"更多"菜单的按钮
-fn hidden(window: &MainWindow) -> Vec<Extra> {
+/// 窗口放不下, 收成省略号的按钮
+fn collapsed(window: &MainWindow) -> Collapsed {
     more::collapsed(window.page, window.size.0, pages_width(window))
+}
+
+/// 省略号按钮, 点开列出收起的按钮
+fn more_button(window: &MainWindow, menu: Menu) -> El {
+    let key = match menu {
+        Menu::Actions => more::ACTIONS_KEY,
+        Menu::Buttons => more::BUTTONS_KEY,
+    };
+    let button = icon_button(key, &icons::MORE, "更多").on_press(move |window: &mut MainWindow| {
+        window.flyout.close();
+        window.overlay = Some(Overlay::CaptionMenu(menu));
+    });
+
+    selected(button, window.overlay == Some(Overlay::CaptionMenu(menu)))
 }
 
 /// 左边换页胶囊的宽度, 当前页的标签展开
@@ -174,20 +183,11 @@ fn pages_width(window: &MainWindow) -> f32 {
     capsule_width(PAGES, 0) + expanded - theme::ICON_BUTTON
 }
 
-/// 布局弹层挂在哪个按钮下面: 布局按钮收进菜单时挂在"更多"下面
-pub(super) fn layout_anchor(window: &MainWindow) -> &'static str {
-    if hidden(window).contains(&Extra::Layout) {
-        MORE_KEY
-    } else {
-        LAYOUT_KEY
-    }
-}
-
 /// 右边两个胶囊合起来在页面里的左右边缘
 ///
 /// 窗格顶部的名字要给它让出位置
 pub(super) fn span(window: &MainWindow) -> (f32, f32) {
-    let width = more::right_width(window.page, &hidden(window));
+    let width = collapsed(window).right_width(window.page);
     let right = window.size.0 - MARGIN;
 
     (right - width, right)
@@ -211,17 +211,15 @@ fn capsule_width(buttons: u8, dividers: u8) -> f32 {
 }
 
 /// 当前页专属的操作: 窗格页是布局, 直播间页是刷新和添加
-fn page_actions(window: &MainWindow) -> Vec<(Extra, El)> {
+///
+/// 顺序和 [`more::page_actions`] 一致
+fn page_actions(window: &MainWindow) -> Vec<El> {
     match window.page {
-        Page::Panes => vec![(
-            Extra::Layout,
+        Page::Panes => vec![
             icon_button(LAYOUT_KEY, &icons::LAYOUT, "窗格布局")
                 .on_press(|window: &mut MainWindow| window.open_layouts(None)),
-        )],
-        Page::Rooms => {
-            let [refresh, add] = rooms::actions(window);
-            vec![(Extra::Refresh, refresh), (Extra::Add, add)]
-        }
+        ],
+        Page::Rooms => rooms::actions(window).into(),
     }
 }
 

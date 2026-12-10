@@ -1,4 +1,5 @@
-//! 窗口窄时把顶部不常用的按钮收进"更多"菜单, 账号和窗口按钮一直留着
+//! 窗口窄时把顶部的按钮收成省略号: 当前页的操作在自己的胶囊里收成一个,
+//! 常驻胶囊里不常用的收进另一个, 账号和窗口按钮一直留着
 
 use blm_ui::{icons, menu_item, menu_panel, popover};
 use rune::{Align, El, Icon, Side, Tx};
@@ -8,15 +9,17 @@ use crate::main_window::MainWindow;
 use crate::main_window::rooms::Page;
 use crate::main_window::search::Purpose;
 
-/// 放不下时收起的顺序, 越靠前越先收起
-const DROP_ORDER: [Extra; 6] = [
-    Extra::Pin,
-    Extra::Layout,
-    Extra::Add,
-    Extra::Refresh,
-    Extra::Mixer,
-    Extra::Search,
-];
+/// 当前页的操作收起后的省略号按钮, 菜单挂在它下面
+pub(super) const ACTIONS_KEY: &str = "caption/actions/more";
+
+/// 常驻胶囊里的省略号按钮, 菜单挂在它下面
+pub(super) const BUTTONS_KEY: &str = "caption/more";
+
+/// 当前页的操作收起以后, 常驻胶囊里放不下时收起的顺序, 越靠前越先收起
+const DROP_ORDER: [Extra; 3] = [Extra::Pin, Extra::Mixer, Extra::Search];
+
+/// 窗口账号, 最小化, 最大化, 关闭这四个一直都在
+const KEPT_BUTTONS: usize = 4;
 
 /// 窗口窄时可以收进菜单的按钮
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,16 +43,27 @@ pub(in crate::main_window) enum Extra {
     Search,
 }
 
-impl Extra {
-    /// 这一页有没有这个按钮
-    fn is_on(self, page: Page) -> bool {
-        match self {
-            Self::Layout => page == Page::Panes,
-            Self::Add | Self::Refresh => page == Page::Rooms,
-            Self::Pin | Self::Mixer | Self::Search => true,
-        }
-    }
+/// 哪个省略号的菜单
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::main_window) enum Menu {
+    /// 当前页的操作
+    Actions,
 
+    /// 常驻胶囊里收起的按钮
+    Buttons,
+}
+
+/// 窗口放不下时收起了哪些按钮
+#[derive(Clone, PartialEq, Debug, Default)]
+pub(super) struct Collapsed {
+    /// 当前页的操作收成了一个省略号
+    pub(super) actions: bool,
+
+    /// 常驻胶囊里收起的按钮, 按收起的先后
+    pub(super) buttons: Vec<Extra>,
+}
+
+impl Extra {
     /// 菜单里的图标和文字
     fn item(self, window: &MainWindow) -> (&'static Icon, &'static str) {
         match self {
@@ -77,46 +91,65 @@ impl Extra {
     }
 }
 
+impl Collapsed {
+    /// 收起以后右边两个胶囊合起来有多宽
+    pub(super) fn right_width(&self, page: Page) -> f32 {
+        let actions = match (self.actions, page_actions(page).len()) {
+            (_, 0) => 0,
+            (true, _) => 1,
+            (false, count) => count,
+        };
+        let actions_width = match u8::try_from(actions) {
+            Ok(0) | Err(_) => 0.0,
+            Ok(count) => capsule_width(count, 0) + CAPSULE_SPACING,
+        };
+
+        let shown = DROP_ORDER.len() - self.buttons.len();
+        let more = usize::from(!self.buttons.is_empty());
+        let buttons = u8::try_from(KEPT_BUTTONS + shown + more).unwrap_or(u8::MAX);
+
+        actions_width + capsule_width(buttons, 1)
+    }
+}
+
+/// 这一页专属的操作, 按在胶囊里的顺序
+pub(super) fn page_actions(page: Page) -> &'static [Extra] {
+    match page {
+        Page::Panes => &[Extra::Layout],
+        Page::Rooms => &[Extra::Refresh, Extra::Add],
+    }
+}
+
 /// 窗口宽 `window_width`, 左边换页胶囊宽 `pages_width` 时要收起哪些按钮
-pub(super) fn collapsed(page: Page, window_width: f32, pages_width: f32) -> Vec<Extra> {
+///
+/// 先把当前页的操作收成一个省略号, 还放不下再收常驻胶囊里的;
+/// 只有一个操作时收起也省不出地方, 不收
+pub(super) fn collapsed(page: Page, window_width: f32, pages_width: f32) -> Collapsed {
     let available = window_width - MARGIN * 2.0 - pages_width - CAPSULE_SPACING;
-    let mut hidden = Vec::new();
-    for extra in DROP_ORDER.into_iter().filter(|extra| extra.is_on(page)) {
-        if right_width(page, &hidden) <= available {
-            break;
-        }
-        hidden.push(extra);
+    let mut collapsed = Collapsed::default();
+    if collapsed.right_width(page) <= available {
+        return collapsed;
     }
 
-    hidden
+    collapsed.actions = page_actions(page).len() > 1;
+    for extra in DROP_ORDER {
+        if collapsed.right_width(page) <= available {
+            break;
+        }
+        collapsed.buttons.push(extra);
+    }
+
+    collapsed
 }
 
-/// 收起 `hidden` 以后右边两个胶囊合起来有多宽
-pub(super) fn right_width(page: Page, hidden: &[Extra]) -> f32 {
-    let is_shown = |extra: &&Extra| extra.is_on(page) && !hidden.contains(extra);
-    let actions = [Extra::Layout, Extra::Add, Extra::Refresh]
-        .iter()
-        .filter(is_shown)
-        .count();
-    let actions_width = match u8::try_from(actions) {
-        Ok(0) | Err(_) => 0.0,
-        Ok(count) => capsule_width(count, 0) + CAPSULE_SPACING,
+/// 省略号点开的菜单
+pub(in crate::main_window) fn menu(window: &MainWindow, menu: Menu) -> El {
+    let collapsed = super::collapsed(window);
+    let (anchor, extras) = match menu {
+        Menu::Actions => (ACTIONS_KEY, page_actions(window.page).to_vec()),
+        Menu::Buttons => (BUTTONS_KEY, collapsed.buttons),
     };
-
-    // 账号, 最小化, 最大化, 关闭一直都在, 加上没收起的和"更多"
-    let extras = [Extra::Search, Extra::Mixer, Extra::Pin]
-        .iter()
-        .filter(is_shown)
-        .count();
-    let more = usize::from(!hidden.is_empty());
-    let buttons = u8::try_from(4 + extras + more).unwrap_or(u8::MAX);
-
-    actions_width + capsule_width(buttons, 1)
-}
-
-/// 收起的按钮列成的菜单, 挂在"更多"按钮下面
-pub(in crate::main_window) fn menu(window: &MainWindow) -> El {
-    let items = super::hidden(window).into_iter().map(|extra| {
+    let items = extras.into_iter().map(|extra| {
         let (glyph, label) = extra.item(window);
         menu_item(format!("caption/more/{extra:?}"), glyph, label).on_press_tx(
             move |window: &mut MainWindow, tx: &mut Tx| {
@@ -129,7 +162,7 @@ pub(in crate::main_window) fn menu(window: &MainWindow) -> El {
 
     popover(
         "caption/menu",
-        super::MORE_KEY,
+        anchor,
         Side::Bottom,
         Align::End,
         menu_panel("更多", items),
@@ -144,32 +177,51 @@ mod tests {
     /// 左边换页胶囊的宽度, 大约是展开一个标签时
     const PAGES: f32 = 150.0;
 
-    #[test]
-    fn wide_window_keeps_every_button() {
-        assert!(collapsed(Page::Panes, 1600.0, PAGES).is_empty());
+    /// 什么都不收起时正好放得下的窗口宽度
+    fn full_width(page: Page) -> f32 {
+        MARGIN * 2.0 + PAGES + CAPSULE_SPACING + Collapsed::default().right_width(page)
     }
 
     #[test]
-    fn pin_is_collapsed_first() {
-        let full = right_width(Page::Panes, &[]);
-        let width = MARGIN * 2.0 + PAGES + CAPSULE_SPACING + full - 1.0;
+    fn wide_window_keeps_every_button() {
+        assert_eq!(collapsed(Page::Rooms, 1600.0, PAGES), Collapsed::default());
+    }
+
+    #[test]
+    fn page_actions_collapse_before_resident_buttons() {
+        let hidden = collapsed(Page::Rooms, full_width(Page::Rooms) - 1.0, PAGES);
         assert_eq!(
-            collapsed(Page::Panes, width, PAGES).first(),
-            Some(&Extra::Pin)
+            hidden,
+            Collapsed {
+                actions: true,
+                buttons: Vec::new(),
+            }
         );
     }
 
     #[test]
-    fn narrowest_window_collapses_everything_on_the_page() {
+    fn single_page_action_is_not_collapsed() {
+        let hidden = collapsed(Page::Panes, full_width(Page::Panes) - 1.0, PAGES);
+        assert!(!hidden.actions);
+    }
+
+    #[test]
+    fn pin_is_the_first_resident_button_collapsed() {
+        let hidden = collapsed(Page::Panes, full_width(Page::Panes) - 1.0, PAGES);
+        assert_eq!(hidden.buttons.first(), Some(&Extra::Pin));
+    }
+
+    #[test]
+    fn narrowest_window_collapses_every_resident_extra() {
         let hidden = collapsed(Page::Rooms, 0.0, PAGES);
-        assert_eq!(hidden.len(), 5);
+        assert_eq!(hidden.buttons.len(), DROP_ORDER.len());
     }
 
     #[test]
     fn collapsed_buttons_fit_the_window() {
         let width = 480.0;
         let hidden = collapsed(Page::Rooms, width, PAGES);
-        let used = MARGIN * 2.0 + PAGES + CAPSULE_SPACING + right_width(Page::Rooms, &hidden);
+        let used = MARGIN * 2.0 + PAGES + CAPSULE_SPACING + hidden.right_width(Page::Rooms);
         assert!(used <= width);
     }
 }

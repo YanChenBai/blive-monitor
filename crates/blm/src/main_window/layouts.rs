@@ -144,7 +144,7 @@ pub(super) fn layouts(window: &MainWindow, at: Option<(f32, f32)>) -> Vec<El> {
         Some((x, y)) => at_point("layouts", x, y, content),
         None => vec![popover(
             "layouts",
-            caption::layout_anchor(window),
+            caption::LAYOUT_KEY,
             rune::Side::Bottom,
             Align::Center,
             content,
