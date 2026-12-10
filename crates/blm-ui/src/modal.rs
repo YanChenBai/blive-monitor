@@ -88,6 +88,20 @@ pub fn modal_from<S: 'static>(
     modal_surface_from(key, title, body, origin, close)
 }
 
+/// 窗口宽 `window_width` 时, [`modal`] 和 [`modal_from`] 的内容最多多宽
+///
+/// 模态框按内容决定宽度, 不会自己缩到窗口里, 内容可能很宽时要用它限制
+#[must_use]
+pub fn modal_content_width(window_width: f32) -> f32 {
+    (modal_surface_width(window_width) - PADDING * 2.0).max(0.0)
+}
+
+/// 窗口宽 `window_width` 时, [`modal_surface`] 的内容最多多宽
+#[must_use]
+pub fn modal_surface_width(window_width: f32) -> f32 {
+    (window_width - WINDOW_MARGIN * 2.0).max(0.0)
+}
+
 /// 没有标题栏的模态框, 用于搜索等自己决定内部布局的界面, 从窗口中间弹出
 ///
 /// `label` 给读屏软件用

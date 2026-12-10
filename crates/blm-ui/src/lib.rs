@@ -28,7 +28,10 @@ pub use glass::{Glass, glass, raised, sunken};
 pub use list::{list_item, separator, setting_slider};
 pub use live::live_indicator;
 pub use menu::{menu_directions, menu_item, menu_panel, menu_separator};
-pub use modal::{Origin, modal, modal_from, modal_surface, modal_surface_from};
+pub use modal::{
+    Origin, modal, modal_content_width, modal_from, modal_surface, modal_surface_from,
+    modal_surface_width,
+};
 pub use popover::{floating, popover, surface};
 pub use slider::Slider;
 pub use text_field::text_field;
