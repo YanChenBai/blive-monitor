@@ -23,6 +23,9 @@ icons! {
     /// 窗格页
     PANES = "panes";
 
+    /// 直播间页
+    ROOMS = "rooms";
+
     /// 搜索
     SEARCH = "search";
 
