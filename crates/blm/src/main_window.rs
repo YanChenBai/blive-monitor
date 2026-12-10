@@ -194,6 +194,9 @@ struct MainWindow {
     /// 滚轮调音量时画面中间的提示
     volume_hint: Option<VolumeHint>,
 
+    /// [`MainWindow::now`] 的起点
+    epoch: Instant,
+
     /// 窗口显示之后才有
     handle: Option<WindowHandle>,
 
@@ -285,7 +288,7 @@ struct Notice {
     /// 提示的内容
     text: String,
 
-    /// 到这个时间隐藏
+    /// 到这个时间隐藏, [`MainWindow::now`] 的秒数
     hides_at: f64,
 }
 
@@ -322,6 +325,7 @@ impl MainWindow {
             next_tick: 0.0,
             notice: None,
             volume_hint: None,
+            epoch: Instant::now(),
             handle: None,
             placement: None,
             is_on_top: false,
@@ -365,21 +369,23 @@ impl MainWindow {
             }
         }
 
+        // 提示和自动隐藏可能由独立窗口里的操作开始计时, 用所有窗口共用的时钟比较
+        let now = self.now();
         if self
             .notice
-            .take_if(|notice| notice.hides_at <= seconds)
+            .take_if(|notice| notice.hides_at <= now)
             .is_some()
         {
             has_changed = true;
         }
-        has_changed |= self.poll_volume_hint(seconds);
+        has_changed |= self.poll_volume_hint(now);
 
         // 鼠标在画面上时每秒都会来这里, 顺便检查要不要隐藏控件
         let can_hide = self.overlay.is_none()
             && self.gesture.is_none()
             && !self.flyout.is_open()
             && !self.composer.is_focused();
-        if self.hovered.is_some() && self.auto_hide.poll(seconds, can_hide) {
+        if self.hovered.is_some() && self.auto_hide.poll(now, can_hide) {
             // 不是由操作直接引起的改变默认没有动画
             tx.animated();
             has_changed = true;
@@ -590,12 +596,20 @@ impl MainWindow {
 
     /// 显示提示, 一段时间后自动隐藏
     fn show_notice(&mut self, text: impl Into<String>, tx: &mut Tx) {
-        let hides_at = tx.clock() + NOTICE_DURATION.as_secs_f64();
-        tx.wake_at(hides_at);
+        let hides_at = self.now() + NOTICE_DURATION.as_secs_f64();
+        tx.wake_after(NOTICE_DURATION);
         self.notice = Some(Notice {
             text: text.into(),
             hides_at,
         });
+    }
+
+    /// 所有窗口共用的时钟, 秒
+    ///
+    /// Rune 的 `tx.clock()` 每个窗口各从自己打开时算起; 独立窗口里记下的时间拿到主窗口的
+    /// `poll` 里比较会差出两个窗口打开的间隔, 提示会一出现就消失, 所以跨窗口的计时都用它
+    fn now(&self) -> f64 {
+        self.epoch.elapsed().as_secs_f64()
     }
 
     /// 播放直播间

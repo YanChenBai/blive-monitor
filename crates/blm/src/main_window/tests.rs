@@ -771,3 +771,14 @@ fn bringing_back_uses_another_pane_when_the_original_is_taken() {
         Some(live_id)
     );
 }
+
+/// 独立窗口比主窗口晚打开, 两个窗口的时钟差得很远; 主窗口的时钟不能让提示马上消失
+#[test]
+fn volume_hint_outlives_a_poll_with_a_much_later_window_clock() {
+    let mut runtime = runtime_with_room();
+    wheel_on_first_live(&mut runtime, 120.0);
+    runtime.update(|window, tx| {
+        window.poll(10_000.0, tx);
+    });
+    assert!(runtime.state.volume_hint.is_some());
+}

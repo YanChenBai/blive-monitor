@@ -85,7 +85,7 @@ impl AutoHide {
 pub(super) fn reveal_on_move(element: El) -> El {
     element.on_pointer_move_local(|window: &mut MainWindow, _, tx: &mut Tx| {
         // 大多数移动不改变界面, 不需要重新生成
-        if !window.auto_hide.pointer_moved(tx.clock()) {
+        if !window.auto_hide.pointer_moved(window.now()) {
             tx.live_only();
         }
     })

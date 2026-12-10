@@ -25,7 +25,7 @@ pub(super) struct VolumeHint {
     /// 显示在哪个直播上
     live_id: LiveId,
 
-    /// 什么时候隐藏, 界面时钟的秒数
+    /// 什么时候隐藏, [`MainWindow::now`] 的秒数
     hides_at: f64,
 
     /// 触控板滚过但还不够一格的距离, 点
@@ -55,8 +55,8 @@ impl MainWindow {
             live.change_volume(notches * VOLUME_STEP);
         }
 
-        let hides_at = tx.clock() + HINT_DURATION.as_secs_f64();
-        tx.wake_at(hides_at);
+        let hides_at = self.now() + HINT_DURATION.as_secs_f64();
+        tx.wake_after(HINT_DURATION);
         self.volume_hint = Some(VolumeHint {
             live_id,
             hides_at,
