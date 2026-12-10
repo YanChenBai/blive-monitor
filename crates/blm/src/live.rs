@@ -5,7 +5,7 @@ mod watch;
 use std::time::Duration;
 
 use blm_api::{ApiError, LiveEvent, Quality, QualityOption, REFERER, Room, Streams, USER_AGENT};
-use blm_player::{EndReason, Player, PlayerEvent, PlayerOptions, Source};
+use blm_player::{EndReason, Player, PlayerError, PlayerEvent, PlayerOptions, Source};
 use rune::NativeSurface;
 
 use crate::accounts::AccountId;
@@ -66,6 +66,11 @@ pub(crate) enum Playback {
     ///
     /// 附带原因
     Reconnecting(String),
+
+    /// 播放器本身用不了, 比如缺少 libmpv, 重试也没用, 等用户修好后点刷新
+    ///
+    /// 附带原因
+    Unavailable(String),
 }
 
 /// 一个直播间的全部状态
@@ -284,7 +289,7 @@ impl Live {
                     player.set_paused(true);
                 }
             }
-            Playback::Offline => {}
+            Playback::Offline | Playback::Unavailable(_) => {}
         }
     }
 
@@ -353,7 +358,8 @@ impl Live {
         if !is_live {
             self.go_offline();
         } else if self.playback == Playback::Offline
-            || (self.player.is_none() && self.playback != Playback::Paused)
+            || (self.player.is_none()
+                && !matches!(self.playback, Playback::Paused | Playback::Unavailable(_)))
         {
             self.refresh(services);
         }
@@ -461,6 +467,14 @@ impl Live {
         let reason = match reason {
             EndReason::Finished => "直播流中断".to_owned(),
             EndReason::Failed(error) => error.to_string(),
+            // 缺少 libmpv 时每次重建播放器都会失败, 不再重试
+            EndReason::Crashed(error @ PlayerError::Library { .. }) => {
+                tracing::error!("播放器不可用：{error}");
+                self.player = None;
+                self.stream_request = None;
+                self.playback = Playback::Unavailable(error.to_string());
+                return;
+            }
             EndReason::Crashed(error) => {
                 self.player = None;
                 error.to_string()

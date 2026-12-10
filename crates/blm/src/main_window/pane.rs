@@ -280,6 +280,7 @@ fn status_view(playback: &Playback) -> Option<El> {
         Playback::Paused => ("已暂停", None),
         Playback::Offline => ("未开播", None),
         Playback::Reconnecting(reason) => ("正在重连", Some(reason.as_str())),
+        Playback::Unavailable(reason) => ("无法播放", Some(reason.as_str())),
     };
     let detail = detail.map(|detail| {
         text(detail)

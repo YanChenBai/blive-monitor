@@ -14,6 +14,8 @@
 - Visual Studio 2022 的 C++ 生成工具
 - 带 D3D11 渲染接口的 `libmpv-2.dll`, 放到 `vendor/mpv/`
 
+编译时 `libmpv-2.dll` 会被复制到 `target/<profile>/` 里的程序旁边。程序只从自己所在的文件夹加载它, 分发时和 `blm.exe` 放在一起; 缺少时窗格里显示"无法播放", 放好后点刷新即可
+
 Rust 版本由 `rust-toolchain.toml` 指定。开发命令集中在 `justfile`，可以用 WinGet 安装 `just`。
 
 ```powershell
