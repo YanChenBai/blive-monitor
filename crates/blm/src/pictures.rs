@@ -26,6 +26,11 @@ const AVATAR_PIXELS: u32 = 96;
 /// 大表情在界面上最高约 50, 按两倍多缩放留够
 const IMAGE_PIXELS: u32 = 128;
 
+/// 封面的像素大小, 16:9
+///
+/// 直播间页的卡片最宽约 300, 封面按这个裁剪, 放大一些也不糊
+const COVER_PIXELS: (u32, u32) = (480, 270);
+
 /// 怎样缩小图片
 #[derive(Clone, Copy)]
 pub(crate) enum Shape {
@@ -34,6 +39,9 @@ pub(crate) enum Shape {
 
     /// 按高度缩放, 保持原来的比例, 用于表情和礼物
     KeepRatio,
+
+    /// 裁成 16:9, 用于直播间封面
+    Cover,
 }
 
 /// 已经请求过的头像
@@ -177,6 +185,7 @@ async fn load(
     let name = match shape {
         Shape::Square => format!("{url}#square{AVATAR_PIXELS}"),
         Shape::KeepRatio => format!("{url}#height{IMAGE_PIXELS}"),
+        Shape::Cover => format!("{url}#cover{}x{}", COVER_PIXELS.0, COVER_PIXELS.1),
     };
 
     if let Some(files) = files.clone() {
@@ -193,6 +202,7 @@ async fn load(
     let bytes = match shape {
         Shape::Square => client.picture(url, AVATAR_PIXELS, AVATAR_PIXELS).await?,
         Shape::KeepRatio => client.picture_by_height(url, IMAGE_PIXELS).await?,
+        Shape::Cover => client.picture(url, COVER_PIXELS.0, COVER_PIXELS.1).await?,
     };
 
     if let Some(files) = files {
