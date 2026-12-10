@@ -3,8 +3,8 @@
 //! 盖在窗格页上面, 窗格里的直播照常播放
 
 use blm_api::Room;
-use blm_ui::{capsule, icon_button, icons, live_indicator, pressable, theme};
-use rune::{Color, El, ScrollSpec, SurfaceFit, Tx, col, el, row, spacer, text};
+use blm_ui::{Glass, glass, icon_button, icons, live_indicator, pressable, theme};
+use rune::{Color, El, ScrollSpec, SurfaceFit, Tx, col, el, icon, row, spacer, text};
 
 use super::search::Purpose;
 use super::{MainWindow, caption};
@@ -41,11 +41,67 @@ const BADGE_HEIGHT: f32 = 22.0;
 /// 标签和封面边缘的距离
 const BADGE_INSET: f32 = 8.0;
 
-/// 未开播标签的底色, 在亮的封面上也看得清
-const BADGE_SHADE: Color = Color {
-    a: 0.6,
-    ..Color::BLACK
-};
+/// 未开播标签前面圆点的大小
+const OFFLINE_DOT: f32 = 6.0;
+
+/// 播放中标签前面图标的大小
+const PLAYING_ICON: f32 = 10.0;
+
+/// 删除按钮的大小
+const REMOVE_SIZE: f32 = 26.0;
+
+/// 删除按钮里图标的大小
+const REMOVE_ICON: f32 = 14.0;
+
+/// 窗口大小停下来这么久以后才换列数, 换的时候卡片滑到新位置
+///
+/// Rune 在拖动窗口期间让布局直接跟手, 不播动画, 所以等停下来再换
+const REFLOW_DELAY: f64 = 0.15;
+
+/// 直播间页每行放几张卡片, 窗口大小停下来以后才跟着变
+#[derive(Default)]
+pub(super) struct Reflow {
+    /// 正在用的列数, 还没排过时为 0
+    columns: usize,
+
+    /// 想换成的列数和窗口最近一次变大小的时间, 秒
+    pending: Option<(usize, f64)>,
+}
+
+impl Reflow {
+    /// 按窗口宽度算出的列数和正在用的不同时, 记下来等一会再换
+    ///
+    /// 第一次直接用, 不等; 要等时返回到什么时候检查
+    fn request(&mut self, columns: usize, seconds: f64) -> Option<f64> {
+        if self.columns == 0 {
+            self.columns = columns;
+            return None;
+        }
+        if columns == self.columns {
+            self.pending = None;
+            return None;
+        }
+        // 窗口还在变大小时从最近一次变化重新计时, 停下来以后才换
+        self.pending = Some((columns, seconds));
+
+        Some(seconds + REFLOW_DELAY)
+    }
+
+    /// 到时间就换列数, 换了返回 `true`
+    pub(super) fn poll(&mut self, seconds: f64) -> bool {
+        let Some((columns, since)) = self.pending else {
+            return false;
+        };
+        if seconds < since + REFLOW_DELAY {
+            return false;
+        }
+
+        self.columns = columns;
+        self.pending = None;
+
+        true
+    }
+}
 
 /// 窗口里的哪一页
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -113,24 +169,41 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
 
     // 卡片的左右边缘和顶部胶囊对齐
     let content_width = (window.size.0 - caption::MARGIN * 2.0).max(0.0);
-    let grid = Grid::new(content_width);
+    let wanted = Grid::new(content_width).columns;
+    let columns = match window.reflow.columns {
+        0 => wanted,
+        columns => columns,
+    };
+    let grid = Grid::with_columns(content_width, columns);
     let rooms = sorted(window.library.rooms());
     let body: El = if rooms.is_empty() {
         empty_view()
     } else {
-        let rows = rooms.chunks(grid.columns).map(|rooms| {
-            row()
-                .gap(GAP)
-                .children(rooms.iter().map(|room| card(window, room, grid.card_width)))
+        // 卡片按位置摆放而不是分行, 换列数时每张都能从原来的位置滑过去
+        let card_height = grid.card_width * COVER_RATIO;
+        let rows = rooms.len().div_ceil(grid.columns);
+        let cards = rooms.iter().enumerate().map(|(index, room)| {
+            let column = index % grid.columns;
+            let row = index / grid.columns;
+            card(window, room, grid.card_width).absolute(
+                column as f32 * (grid.card_width + GAP),
+                row as f32 * (card_height + GAP),
+            )
         });
+        let height = rows as f32 * (card_height + GAP) - GAP;
+
         col()
             .key("rooms/grid")
             .w_full()
             .min_h(0.0)
             .grow(1.0)
-            .gap(GAP)
             .scroll(ScrollSpec::default())
-            .children(rows)
+            .on_layout_tx(move |window: &mut MainWindow, _, tx| {
+                if let Some(due) = window.reflow.request(wanted, tx.clock()) {
+                    tx.wake_at(due);
+                }
+            })
+            .child(el().key("rooms/cards").w_full().h(height).children(cards))
     };
 
     // 铺满窗口并接住点击, 不让下面的窗格响应
@@ -170,6 +243,13 @@ impl Grid {
         while width_of(columns + 1) <= width {
             columns += 1;
         }
+
+        Self::with_columns(width, columns)
+    }
+
+    /// 宽 `width` 的区域放 `columns` 列, 卡片正好铺满一行
+    fn with_columns(width: f32, columns: usize) -> Self {
+        let columns = columns.max(1);
         let gaps = GAP * (columns - 1) as f32;
 
         Self {
@@ -225,9 +305,12 @@ fn card(window: &MainWindow, room: &Room, width: f32) -> El {
     pressable(el(), format!("rooms/{room_id}"), &label)
         .w(width)
         .h(height)
+        .frame_motion(theme::PANE)
         .radius(theme::RADIUS)
         .clip_rounded(theme::RADIUS)
         .fill(theme::CARD)
+        .border(1.0, Color::WHITE.alpha(0.06))
+        .hover_border(theme::HOVER_RIM)
         .hover_group()
         .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
             window.play_from_rooms(room_id, tx);
@@ -251,7 +334,9 @@ fn cover(window: &MainWindow, room: &Room) -> El {
     {
         Some(pixels) => picture.pixels_fit(pixels, SurfaceFit::Fill),
         // 头像放在上半部分, 不和底部的名字重叠
-        None => picture
+        None => col()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .a11y_hidden()
             .items_center()
             .pt(BADGE_INSET * 2.0 + BADGE_HEIGHT)
             .child(window.avatar(room, PLACEHOLDER_AVATAR)),
@@ -264,26 +349,33 @@ fn cover(window: &MainWindow, room: &Room) -> El {
 fn top_bar(room: &Room, is_playing: bool) -> El {
     let room_id = room.id;
 
+    // 三种标签都是同样的玻璃, 靠前面的标记和颜色区分
     let status = if room.is_live {
-        let content = row()
-            .gap(6.0)
-            .items_center()
-            .child(live_indicator(theme::FOREGROUND))
-            .child(badge_text("直播中"));
-        badge(content, theme::LIVE)
+        badge(live_indicator(theme::LIVE), "直播中", theme::FOREGROUND)
     } else {
-        badge(badge_text("未开播"), BADGE_SHADE)
+        let dot = el()
+            .size(OFFLINE_DOT, OFFLINE_DOT)
+            .radius(OFFLINE_DOT / 2.0)
+            .fill(theme::FAINT);
+        badge(dot, "未开播", theme::MUTED)
     };
-    let playing = is_playing.then(|| badge(badge_text("播放中"), theme::ACCENT));
+    let playing = is_playing.then(|| {
+        let mark = icon(&icons::PLAY, PLAYING_ICON).color(theme::PLAYING);
+        badge(mark, "播放中", theme::PLAYING)
+    });
 
-    let remove = icon_button(format!("rooms/{room_id}/remove"), &icons::CLOSE, "删除")
+    let remove = pressable(row(), format!("rooms/{room_id}/remove"), "删除")
+        .help("删除")
+        .size(REMOVE_SIZE, REMOVE_SIZE)
+        .radius(REMOVE_SIZE / 2.0);
+    let remove = glass(remove, Glass::Thin)
         .hover_fill(theme::CLOSE)
+        .group_opacity(0.0, 1.0)
+        .hover_motion(theme::ENTER, theme::EXIT)
         .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
             window.remove_room(room_id, tx);
-        });
-    let remove = capsule(format!("rooms/{room_id}/actions"), [remove])
-        .group_opacity(0.0, 1.0)
-        .hover_motion(theme::ENTER, theme::EXIT);
+        })
+        .child(icon(&icons::TRASH, REMOVE_ICON).color(theme::FOREGROUND));
 
     row()
         .pin(
@@ -333,20 +425,18 @@ fn info(window: &MainWindow, room: &Room) -> El {
         .child(names)
 }
 
-/// 封面角上的小标签
-fn badge(content: El, fill: Color) -> El {
-    row()
+/// 封面角上的小标签: 柔光玻璃, 前面一个标记, 后面是文字
+fn badge(mark: El, label: &str, color: Color) -> El {
+    let content = row()
         .h(BADGE_HEIGHT)
         .px(8.0)
+        .gap(6.0)
         .items_center()
         .radius(BADGE_HEIGHT / 2.0)
-        .fill(fill)
-        .child(content)
-}
+        .child(mark)
+        .child(text(label).font(theme::TEXT_SMALL).color(color).nowrap());
 
-/// 标签里的文字
-fn badge_text(label: &str) -> El {
-    text(label).font(theme::TEXT_SMALL).color(theme::FOREGROUND)
+    glass(content, Glass::Thin)
 }
 
 /// 还没有添加过直播间
@@ -401,6 +491,39 @@ mod tests {
         let grid = Grid::new(1000.0);
         let used = grid.card_width * grid.columns as f32 + GAP * (grid.columns - 1) as f32;
         assert!((used - 1000.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn first_columns_apply_at_once() {
+        let mut reflow = Reflow::default();
+        reflow.request(3, 0.0);
+        assert_eq!(reflow.columns, 3);
+    }
+
+    #[test]
+    fn new_columns_wait_for_the_window_to_settle() {
+        let mut reflow = Reflow::default();
+        reflow.request(3, 0.0);
+        reflow.request(4, 1.0);
+        assert!(!reflow.poll(1.0 + REFLOW_DELAY / 2.0));
+    }
+
+    #[test]
+    fn new_columns_apply_after_the_delay() {
+        let mut reflow = Reflow::default();
+        reflow.request(3, 0.0);
+        reflow.request(4, 1.0);
+        reflow.poll(1.0 + REFLOW_DELAY);
+        assert_eq!(reflow.columns, 4);
+    }
+
+    #[test]
+    fn returning_to_the_current_columns_cancels_the_change() {
+        let mut reflow = Reflow::default();
+        reflow.request(3, 0.0);
+        reflow.request(4, 1.0);
+        reflow.request(3, 1.05);
+        assert!(!reflow.poll(2.0));
     }
 
     #[test]

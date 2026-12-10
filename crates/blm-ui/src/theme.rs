@@ -35,6 +35,9 @@ pub const ACCENT: Color = rgb(0xfb7299);
 /// 强调色的亮面, 和 [`ACCENT`] 组成上亮下暗的渐变
 pub const ACCENT_LIGHT: Color = rgb(0xff9dbb);
 
+/// 正在播放的标记, 和直播中的粉色区分开
+pub const PLAYING: Color = rgb(0x4ade80);
+
 /// 玻璃的底色, 叠在模糊后的画面上
 pub const GLASS: Color = rgb(0x1c1c22);
 

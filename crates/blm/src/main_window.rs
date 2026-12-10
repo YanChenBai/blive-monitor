@@ -32,7 +32,7 @@ use self::controls::AutoHide;
 use self::flyout::Flyout;
 use self::popout::Popout;
 use self::rearrange::Gesture;
-use self::rooms::Page;
+use self::rooms::{Page, Reflow};
 use self::search::{Purpose, Search};
 use crate::accounts::{AccountId, Accounts};
 use crate::background::{Message, Services, Task};
@@ -177,6 +177,9 @@ struct MainWindow {
     /// 正在看的页面
     page: Page,
 
+    /// 直播间页每行几张卡片
+    reflow: Reflow,
+
     /// 鼠标所在的直播, 在窗格或者独立窗口里
     hovered: Option<LiveId>,
 
@@ -306,6 +309,7 @@ impl MainWindow {
             gesture: None,
             is_near_top: false,
             page: Page::Panes,
+            reflow: Reflow::default(),
             hovered: None,
             next_tick: 0.0,
             notice: None,
@@ -378,6 +382,11 @@ impl MainWindow {
             has_changed = true;
         }
 
+        if self.reflow.poll(seconds) {
+            // 卡片要滑到新位置, 默认没有动画
+            tx.animated();
+            has_changed = true;
+        }
         self.save_periodically(seconds, tx);
 
         has_changed
