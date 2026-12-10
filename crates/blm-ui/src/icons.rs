@@ -44,6 +44,9 @@ icons! {
     /// 删除
     TRASH = "trash";
 
+    /// 更多, 放不下的按钮收在里面
+    MORE = "more";
+
     /// 写弹幕
     COMPOSE = "compose";
 

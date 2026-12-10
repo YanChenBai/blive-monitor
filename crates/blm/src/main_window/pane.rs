@@ -53,7 +53,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Optio
 
     let is_dragged = matches!(window.gesture, Some(Gesture::Move { source, .. }) if source == pane);
     let content = match window.panes.get(pane) {
-        Some(live) => live_view(window, pane, live, frame, size.0),
+        Some(live) => live_view(window, pane, live, frame),
         None => empty_view(pane),
     };
     let titlebar = (frame.y < 1.0).then(|| {
@@ -124,11 +124,11 @@ fn empty_view(pane: PaneId) -> El {
 }
 
 /// 有直播的窗格, 包括画面上的所有控件
-fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_width: f32) -> El {
+fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame) -> El {
     let reserved = if window.is_near_top {
         (
             covered_by_pages(frame),
-            covered_by_caption(frame, page_width),
+            covered_by_caption(frame, caption::span(window)),
         )
     } else {
         (0.0, 0.0)
@@ -205,8 +205,9 @@ fn covered_by_pages(frame: Frame) -> f32 {
 /// 顶部胶囊盖住窗格顶部多宽, 从胶囊左边缘算到窗格右边缘
 ///
 /// 名字从左往右排, 所以只要右边让出这么多; 不在第一行或者横向没有重叠时为 0
-fn covered_by_caption(frame: Frame, page_width: f32) -> f32 {
-    let (left, right) = caption::span(page_width);
+///
+/// `(left, right)` 是右边胶囊在页面里的左右边缘, 见 [`caption::span`]
+fn covered_by_caption(frame: Frame, (left, right): (f32, f32)) -> f32 {
     let frame_right = frame.x + frame.width;
     if frame.y >= 1.0 || frame_right <= left || frame.x >= right {
         return 0.0;
@@ -303,6 +304,9 @@ fn pixels(points: f32, scale: f32) -> u32 {
 mod tests {
     use super::*;
 
+    /// 宽 1600 的页面里右边胶囊的左右边缘
+    const SPAN: (f32, f32) = (1200.0, 1592.0);
+
     /// 第一行的窗格, 宽 400
     fn top(x: f32) -> Frame {
         Frame {
@@ -315,13 +319,12 @@ mod tests {
 
     #[test]
     fn pane_left_of_the_caption_keeps_its_full_width() {
-        assert_eq!(covered_by_caption(top(0.0), 1600.0), 0.0);
+        assert_eq!(covered_by_caption(top(0.0), SPAN), 0.0);
     }
 
     #[test]
     fn pane_under_the_caption_gives_way_from_its_left_edge() {
-        let (left, _) = caption::span(1600.0);
-        assert_eq!(covered_by_caption(top(1200.0), 1600.0), 1600.0 - left);
+        assert_eq!(covered_by_caption(top(1200.0), SPAN), 1600.0 - SPAN.0);
     }
 
     #[test]
@@ -330,6 +333,6 @@ mod tests {
             y: 300.0,
             ..top(1200.0)
         };
-        assert_eq!(covered_by_caption(frame, 1600.0), 0.0);
+        assert_eq!(covered_by_caption(frame, SPAN), 0.0);
     }
 }

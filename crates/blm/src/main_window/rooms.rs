@@ -275,7 +275,7 @@ fn sorted(rooms: &[SavedRoom]) -> Vec<&Room> {
 }
 
 /// 顶部胶囊里这一页的操作: 刷新开播状态, 添加直播间
-pub(super) fn actions(window: &MainWindow) -> Vec<El> {
+pub(super) fn actions(window: &MainWindow) -> [El; 2] {
     let is_refreshing = window.rooms_request.is_some();
     let refresh_label = if is_refreshing {
         "正在刷新"
@@ -289,7 +289,7 @@ pub(super) fn actions(window: &MainWindow) -> Vec<El> {
     let add = icon_button("rooms/add", &icons::PLUS, "添加直播间")
         .on_press(|window: &mut MainWindow| window.open_search(Purpose::Add(None)));
 
-    vec![refresh, add]
+    [refresh, add]
 }
 
 /// 一张直播间卡片, 和窗格一样以画面为主

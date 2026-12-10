@@ -586,3 +586,38 @@ fn controls_rest_hidden_when_the_pointer_is_elsewhere() {
     let live_id = first_live(&runtime);
     assert!(controls::rest_opacity(&runtime.state, live_id).abs() < f32::EPSILON);
 }
+
+/// 窄到放不下全部顶部按钮的窗口
+fn narrow_runtime() -> Runtime<MainWindow> {
+    // 窗格页在最小宽度 480 时正好放得下, 用更窄的宽度
+    let size = (400.0, MIN_SIZE.1);
+
+    // 测试里的 Runtime 不回调 on_layout, 窗口大小直接给
+    let mut window = MainWindow::new();
+    window.size = size;
+    let mut runtime = Runtime::new(window, view, size, Env::new(true, 1.0));
+    runtime.frame(0.0);
+    runtime.frame(0.016);
+
+    runtime
+}
+
+#[test]
+fn narrow_window_collapses_buttons_into_the_menu() {
+    let runtime = narrow_runtime();
+    assert!(runtime.find("caption/more").is_some() && runtime.find("caption/pin").is_none());
+}
+
+#[test]
+fn wide_window_has_no_more_button() {
+    let runtime = runtime();
+    assert!(runtime.find("caption/more").is_none());
+}
+
+#[test]
+fn more_menu_lists_the_collapsed_buttons() {
+    let mut runtime = narrow_runtime();
+    runtime.click("caption/more");
+    runtime.settle_all();
+    assert!(runtime.find("caption/more/Pin").is_some());
+}

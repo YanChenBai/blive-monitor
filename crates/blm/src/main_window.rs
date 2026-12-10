@@ -265,6 +265,9 @@ enum Overlay {
         is_from_popover: bool,
     },
 
+    /// 窗口窄时收起的顶部按钮列成的菜单
+    CaptionMenu,
+
     /// 选择窗格布局的弹层, 不遮住窗格, 选了能直接看到变化
     Layouts {
         /// 从右键菜单打开时跟着菜单的位置, 为空时挂在顶部的布局按钮下面
@@ -770,6 +773,7 @@ fn overlay_view(window: &MainWindow, popout: Option<LiveId>) -> Vec<El> {
             is_from_popover,
         }) => vec![senders::view(window, live_id, room_id, is_from_popover)],
         Some(Overlay::Layouts { at }) => layouts::layouts(window, at),
+        Some(Overlay::CaptionMenu) => vec![caption::more::menu(window)],
     }
 }
 

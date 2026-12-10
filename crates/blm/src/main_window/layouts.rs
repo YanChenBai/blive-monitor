@@ -5,7 +5,7 @@ use blm_ui::{icons, popover, pressable, selected, theme};
 use rune::{Align, Color, El, ScrollSpec, col, el, row, text};
 
 use super::menus::at_point;
-use super::{MainWindow, Overlay};
+use super::{MainWindow, Overlay, caption};
 use crate::saved::SavedLayout;
 
 /// 可以选择的布局和读屏软件读出的名字
@@ -144,7 +144,7 @@ pub(super) fn layouts(window: &MainWindow, at: Option<(f32, f32)>) -> Vec<El> {
         Some((x, y)) => at_point("layouts", x, y, content),
         None => vec![popover(
             "layouts",
-            "caption/layout",
+            caption::layout_anchor(window),
             rune::Side::Bottom,
             Align::Center,
             content,
