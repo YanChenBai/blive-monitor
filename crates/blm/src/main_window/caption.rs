@@ -9,7 +9,7 @@ use super::{MainWindow, Overlay};
 pub(super) const REVEAL_HEIGHT: f32 = 56.0;
 
 /// 胶囊和窗口边缘的距离
-const MARGIN: f32 = 8.0;
+pub(super) const MARGIN: f32 = 8.0;
 
 /// 功能按钮和窗口按钮之间的竖线, 包括两边的空白
 const DIVIDER_WIDTH: f32 = 9.0;

@@ -11,17 +11,14 @@ use super::{MainWindow, caption};
 use crate::pictures::Shape;
 use crate::saved::SavedRoom;
 
-/// 内容最宽多少, 窗口更宽时居中
-const MAX_WIDTH: f32 = 1240.0;
-
-/// 内容和窗口边缘的最小距离
-const MARGIN: f32 = 24.0;
-
 /// 卡片最窄多少, 按它决定每行放几张
 const CARD_MIN_WIDTH: f32 = 240.0;
 
-/// 卡片之间的距离
-const GAP: f32 = 20.0;
+/// 卡片之间的距离, 和顶部胶囊之间的一样
+const GAP: f32 = caption::MARGIN;
+
+/// 标题和左边换页胶囊的距离
+const TITLE_SPACING: f32 = 12.0;
 
 /// 封面的高宽比, 和 B 站封面一样是 16:9
 const COVER_RATIO: f32 = 9.0 / 16.0;
@@ -119,7 +116,8 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
         return None;
     }
 
-    let content_width = (window.size.0 - MARGIN * 2.0).clamp(0.0, MAX_WIDTH);
+    // 卡片的左右边缘和顶部胶囊对齐
+    let content_width = (window.size.0 - caption::MARGIN * 2.0).max(0.0);
     let grid = Grid::new(content_width);
     let rooms = sorted(window.library.rooms());
     let body: El = if rooms.is_empty() {
@@ -140,24 +138,18 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
             .children(rows)
     };
 
-    let content = col()
-        .w(content_width)
-        .h_full()
-        .gap(16.0)
-        .child(header(window))
-        .child(body);
-
     // 铺满窗口并接住点击, 不让下面的窗格响应
     Some(
         col()
             .key("rooms")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .fill(theme::BACKGROUND)
-            .items_center()
             .pt(caption::REVEAL_HEIGHT)
-            .pb(MARGIN)
+            .px(caption::MARGIN)
+            .pb(caption::MARGIN)
             .on_press(|_: &mut MainWindow| {})
-            .child(content)
+            .child(body)
+            .child(title(window))
             // 和窗格页一样, 按住顶部空白可以拖动窗口
             .child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), None)
@@ -231,11 +223,13 @@ pub(super) fn actions(window: &MainWindow) -> Vec<El> {
 }
 
 /// 标题和个数
-fn header(window: &MainWindow) -> El {
+fn title(window: &MainWindow) -> El {
     let count = window.library.rooms().len();
 
+    // 放在顶部那一行, 紧挨左边的换页胶囊, 和胶囊上下居中
     row()
-        .w_full()
+        .absolute(caption::pages_right() + TITLE_SPACING, caption::MARGIN)
+        .h(theme::CAPSULE)
         .items_center()
         .gap(8.0)
         .child(
