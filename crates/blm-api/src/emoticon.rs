@@ -1,4 +1,4 @@
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::client::{Client, LIVE_API};
 use crate::error::ApiError;
@@ -8,7 +8,9 @@ use crate::response::image_url;
 const TEXT_PREFIX: &str = "emoji_";
 
 /// 一组表情
-#[derive(Clone, Deserialize)]
+///
+/// 序列化时使用和 B 站接口一样的字段名, 存下来的内容可以按接口的格式读回来
+#[derive(Clone, Deserialize, Serialize)]
 pub struct EmoticonPackage {
     /// 表情包的编号
     #[serde(rename = "pkg_id")]
@@ -36,7 +38,7 @@ pub struct EmoticonPackage {
 }
 
 /// 一个表情
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Emoticon {
     /// 发送时使用的标识
     #[serde(rename = "emoticon_unique")]
@@ -51,7 +53,11 @@ pub struct Emoticon {
     pub image_url: String,
 
     /// 当前账号能不能在这个直播间发送
-    #[serde(rename = "perm", deserialize_with = "is_available")]
+    #[serde(
+        rename = "perm",
+        deserialize_with = "is_available",
+        serialize_with = "availability"
+    )]
     pub is_available: bool,
 }
 
@@ -102,6 +108,11 @@ fn is_available<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::E
     Ok(u8::deserialize(deserializer)? == 1)
 }
 
+/// 按接口的写法存是否可用, 读回来时和接口的数据一样处理
+fn availability<S: Serializer>(is_available: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_u8(u8::from(*is_available))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +135,19 @@ mod tests {
     #[test]
     fn sticker_is_sent_as_an_image() {
         assert!(!emoticon("official_109").is_text());
+    }
+
+    #[test]
+    fn saved_package_reads_back_the_same() {
+        let package = EmoticonPackage {
+            id: 1,
+            name: "通用表情".to_owned(),
+            emoticons: vec![emoticon("official_109")],
+            recently_used: vec![emoticon("emoji_208")],
+            cover_url: "https://i0.hdslb.com/cover.png".to_owned(),
+        };
+        let json = serde_json::to_string(&package).unwrap();
+        let read: EmoticonPackage = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), json);
     }
 }
