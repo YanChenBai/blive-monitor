@@ -1,5 +1,6 @@
 use blm_ui::{capsule, icon_button, icons, pressable, selected, theme};
-use rune::{El, Icon, Tx, el, row, spacer};
+use rune::text::measure;
+use rune::{El, Icon, Transition, Tx, el, row, spacer, text};
 
 use super::rooms::{self, Page};
 use super::search::Purpose;
@@ -29,6 +30,18 @@ const PANES_BUTTONS: u8 = 1;
 /// 左边胶囊里换页标签的数量
 const PAGES: u8 = 2;
 
+/// 标签里图标左边的空白, 和图标按钮里的一样, 展开时图标不移动
+const TAB_ICON_INSET: f32 = (theme::ICON_BUTTON - theme::ICON) / 2.0;
+
+/// 标签里图标和文字之间的距离
+const TAB_LABEL_GAP: f32 = 6.0;
+
+/// 标签里文字右边的空白
+const TAB_LABEL_PADDING: f32 = 12.0;
+
+/// 标签里文字和个数之间的距离
+const TAB_COUNT_GAP: f32 = 4.0;
+
 /// 右边两个胶囊之间的距离
 const CAPSULE_SPACING: f32 = 8.0;
 
@@ -55,8 +68,8 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         .h(DIVIDER_HEIGHT)
         .center()
         .child(el().w(1.0).h_full().fill(theme::HOVER_RIM));
-    let panes = page_tab(window, Page::Panes, &icons::PANES, "窗格");
-    let rooms = page_tab(window, Page::Rooms, &icons::ROOMS, "直播间");
+    let panes = page_tab(window, Page::Panes);
+    let rooms = page_tab(window, Page::Rooms);
 
     let maximize = if is_maximized { "还原" } else { "最大化" };
     let pin_label = if window.is_on_top {
@@ -83,7 +96,7 @@ pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
         || window.page == Page::Rooms;
     let opacity = if is_visible { 1.0 } else { 0.0 };
     let fade = |capsule: El| capsule.opacity(opacity).opacity_motion(theme::ENTER);
-    let pages = fade(capsule("caption/pages", [panes, rooms]));
+    let pages = fade(capsule("caption/pages", [panes, rooms]).frame_motion(theme::POP));
     let actions = fade(capsule("caption/actions", page_actions(window)));
     let resident = [
         account, divider, search, mixer, pin, minimize, maximize, close,
@@ -117,9 +130,11 @@ pub(super) fn span(page_width: f32) -> (f32, f32) {
     (right - width, right)
 }
 
-/// 左边换页胶囊的右边缘, 窗格顶部的名字从这里往右排
+/// 窗格页时左边换页胶囊的右边缘, 窗格顶部的名字从这里往右排
 pub(super) fn pages_right() -> f32 {
-    MARGIN + capsule_width(PAGES, 0)
+    let expanded = tab_width(Tab::PANES.label, None) - theme::ICON_BUTTON;
+
+    MARGIN + capsule_width(PAGES, 0) + expanded
 }
 
 /// 装着 `buttons` 个按钮和 `dividers` 条竖线的胶囊有多宽
@@ -143,16 +158,92 @@ fn page_actions(window: &MainWindow) -> Vec<El> {
     }
 }
 
-/// 换页的标签, 当前页显示为选中
-fn page_tab(window: &MainWindow, page: Page, glyph: &'static Icon, label: &str) -> El {
-    let key = match page {
-        Page::Panes => "caption/page/panes",
-        Page::Rooms => "caption/page/rooms",
-    };
-    let tab = icon_button(key, glyph, label)
-        .on_press(move |window: &mut MainWindow| window.show_page(page));
+/// 换页标签的图标和名字
+struct Tab {
+    /// 图标
+    glyph: &'static Icon,
 
-    selected(tab, window.page == page)
+    /// 名字, 选中时显示在图标右边
+    label: &'static str,
+}
+
+impl Tab {
+    /// 窗格页
+    const PANES: Self = Self {
+        glyph: &icons::PANES,
+        label: "窗格",
+    };
+
+    /// 直播间页
+    const ROOMS: Self = Self {
+        glyph: &icons::ROOMS,
+        label: "直播间",
+    };
+}
+
+/// 换页的标签: 平时只有图标, 选中时展开, 图标右边显示名字
+///
+/// 直播间页的标签展开时还显示直播间的个数
+fn page_tab(window: &MainWindow, page: Page) -> El {
+    let (key, tab, count) = match page {
+        Page::Panes => ("caption/page/panes", Tab::PANES, None),
+        Page::Rooms => (
+            "caption/page/rooms",
+            Tab::ROOMS,
+            Some(window.library.rooms().len()),
+        ),
+    };
+    let is_current = window.page == page;
+    let count = count.map(|count| count.to_string());
+
+    let label = is_current.then(|| {
+        row()
+            .key(format!("{key}/label"))
+            .items_center()
+            .gap(TAB_COUNT_GAP)
+            .transition(Transition::opacity())
+            .transition_motion(theme::ENTER, theme::EXIT)
+            .child(
+                text(tab.label)
+                    .font(theme::TEXT_STRONG)
+                    .color(theme::FOREGROUND)
+                    .nowrap(),
+            )
+            .children(count.as_deref().map(|count| {
+                text(count)
+                    .font(theme::TEXT_SMALL)
+                    .color(theme::MUTED)
+                    .nowrap()
+            }))
+    });
+    let width = if is_current {
+        tab_width(tab.label, count.as_deref())
+    } else {
+        theme::ICON_BUTTON
+    };
+
+    let tab = icon_button(key, tab.glyph, tab.label)
+        .w(width)
+        .justify_start()
+        .pl(TAB_ICON_INSET)
+        .gap(TAB_LABEL_GAP)
+        .clip_rounded(theme::ICON_BUTTON / 2.0)
+        .frame_motion(theme::POP)
+        .on_press(move |window: &mut MainWindow| window.show_page(page))
+        .children(label);
+
+    selected(tab, is_current)
+}
+
+/// 选中的标签有多宽: 图标, 名字和个数
+fn tab_width(label: &str, count: Option<&str>) -> f32 {
+    let (label_width, _) = measure(label, &[], theme::TEXT_STRONG, None);
+    let count_width = count.map_or(0.0, |count| {
+        let (width, _) = measure(count, &[], theme::TEXT_SMALL, None);
+        width + TAB_COUNT_GAP
+    });
+
+    TAB_ICON_INSET + theme::ICON + TAB_LABEL_GAP + label_width + count_width + TAB_LABEL_PADDING
 }
 
 /// 默认账号的头像, 没有登录时是人形图标

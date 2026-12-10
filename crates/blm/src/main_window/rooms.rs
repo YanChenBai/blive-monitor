@@ -17,9 +17,6 @@ const CARD_MIN_WIDTH: f32 = 240.0;
 /// 卡片之间的距离, 和顶部胶囊之间的一样
 const GAP: f32 = caption::MARGIN;
 
-/// 标题和左边换页胶囊的距离
-const TITLE_SPACING: f32 = 12.0;
-
 /// 封面的高宽比, 和 B 站封面一样是 16:9
 const COVER_RATIO: f32 = 9.0 / 16.0;
 
@@ -147,7 +144,6 @@ pub(super) fn view(window: &MainWindow) -> Option<El> {
             .pb(caption::MARGIN)
             .on_press(|_: &mut MainWindow| {})
             .child(body)
-            .child(title(window))
             // 和窗格页一样, 按住顶部空白可以拖动窗口
             .child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), None)
@@ -214,28 +210,6 @@ pub(super) fn actions(window: &MainWindow) -> Vec<El> {
         .on_press(|window: &mut MainWindow| window.open_search(Purpose::Add(None)));
 
     vec![refresh, add]
-}
-
-/// 标题和个数
-fn title(window: &MainWindow) -> El {
-    let count = window.library.rooms().len();
-
-    // 放在顶部那一行, 紧挨左边的换页胶囊, 和胶囊上下居中
-    row()
-        .absolute(caption::pages_right() + TITLE_SPACING, caption::MARGIN)
-        .h(theme::CAPSULE)
-        .items_center()
-        .gap(8.0)
-        .child(
-            text("直播间")
-                .font(theme::TEXT_TITLE)
-                .color(theme::FOREGROUND),
-        )
-        .child(
-            text(count.to_string())
-                .font(theme::TEXT)
-                .color(theme::MUTED),
-        )
 }
 
 /// 一张直播间卡片, 和窗格一样以画面为主
