@@ -6,6 +6,9 @@ use crate::theme;
 /// 弹层和锚点之间的距离
 const GAP: f32 = 12.0;
 
+/// 右键菜单和鼠标之间的距离, 比 [`GAP`] 小, 菜单紧挨着鼠标
+const CONTEXT_GAP: f32 = 4.0;
+
 /// 弹层刚出现时的大小比例
 const POP_SCALE: f32 = 0.9;
 
@@ -30,6 +33,27 @@ pub fn popover<S: 'static>(
         surface(content, side, align),
         close,
     )
+}
+
+/// 在鼠标位置 `anchor` 打开的菜单: 出现在鼠标右下方, 和系统的右键菜单一样
+///
+/// 下面放不下时往上挪, 右边放不下时换到左边, 菜单总是完整的.
+/// [`popover`] 放在鼠标下方时, 上下都放不下会把底板缩短, 菜单项就露到底板外面;
+/// Rune 只在侧边的垂直方向上把弹层挪进窗口, 所以放在鼠标右侧
+pub fn context_popover<S: 'static>(
+    key: impl Into<String>,
+    anchor: impl Into<String>,
+    content: El,
+    close: impl Fn(&mut S) + 'static,
+) -> El {
+    pop(
+        surface(content, Side::Right, Align::Start),
+        Side::Right,
+        Align::Start,
+    )
+    .key(key)
+    .anchored(anchor, Side::Right, Align::Start, CONTEXT_GAP)
+    .modal(true, close)
 }
 
 /// 和 [`popover`] 一样出现在 `anchor` 旁边, 但不加弹层的底板

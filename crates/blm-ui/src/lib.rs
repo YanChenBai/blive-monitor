@@ -32,6 +32,6 @@ pub use modal::{
     Origin, modal, modal_content_width, modal_from, modal_surface, modal_surface_from,
     modal_surface_width,
 };
-pub use popover::{floating, popover, surface};
+pub use popover::{context_popover, floating, popover, surface};
 pub use slider::Slider;
 pub use text_field::text_field;

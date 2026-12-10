@@ -1,6 +1,8 @@
 use blm_layout::{MAX_PANES, PaneId, Side};
-use blm_ui::{disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, popover};
-use rune::{Align, El, Tx, el};
+use blm_ui::{
+    context_popover, disabled, icons, menu_directions, menu_item, menu_panel, menu_separator,
+};
+use rune::{El, Tx, el};
 
 use super::MainWindow;
 use super::search::Purpose;
@@ -149,14 +151,7 @@ pub(super) fn at_point(key: &str, x: f32, y: f32, content: El) -> Vec<El> {
     let key = format!("{key}@{x:.0},{y:.0}");
     let anchor_key = format!("{key}/anchor");
     let anchor = el().key(anchor_key.as_str()).absolute(x, y).size(1.0, 1.0);
-    let popover = popover(
-        key,
-        anchor_key,
-        rune::Side::Bottom,
-        Align::Start,
-        content,
-        MainWindow::close_overlay,
-    );
+    let popover = context_popover(key, anchor_key, content, MainWindow::close_overlay);
 
     vec![anchor, popover]
 }
