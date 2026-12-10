@@ -51,7 +51,8 @@ impl<T> Panes<T> {
         self.contents.get(&pane)
     }
 
-    /// 可以修改的窗格内容
+    /// 可以修改的窗格内容, 程序里通过直播的标识修改, 只有测试按窗格改
+    #[cfg(test)]
     pub(crate) fn get_mut(&mut self, pane: PaneId) -> Option<&mut T> {
         self.contents.get_mut(&pane)
     }
@@ -252,7 +253,7 @@ impl<T> Panes<T> {
     }
 
     /// 从上到下, 从左到右的第一个空窗格
-    fn first_vacant(&self) -> Option<PaneId> {
+    pub(crate) fn first_vacant(&self) -> Option<PaneId> {
         self.reading_order()
             .into_iter()
             .find(|pane| self.is_vacant(*pane))

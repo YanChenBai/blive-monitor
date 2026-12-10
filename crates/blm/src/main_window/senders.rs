@@ -1,12 +1,12 @@
 //! 发弹幕用哪个账号: 每个直播间单独选, 输入框左边的头像点开弹层切换
 
 use blm_api::Client;
-use blm_layout::PaneId;
 use blm_ui::{icons, list_item, popover, pressable, theme};
 use rune::{Align, El, Side, col, icon, spacer, text};
 
-use super::{MainWindow, Overlay, composer, pane};
+use super::{MainWindow, Overlay, composer, lives_mut, pane};
 use crate::accounts::{AccountId, SavedAccount};
+use crate::live::LiveId;
 
 /// 输入框里头像的大小, 比按钮小一圈
 const AVATAR: f32 = 24.0;
@@ -46,11 +46,11 @@ impl MainWindow {
     }
 
     /// 打开切换账号的弹层
-    pub(super) fn open_senders(&mut self, pane: PaneId, room_id: u64) {
+    pub(super) fn open_senders(&mut self, live_id: LiveId, room_id: u64) {
         let is_from_popover = matches!(self.overlay, Some(Overlay::Composer { .. }));
         self.flyout.close();
         self.overlay = Some(Overlay::Senders {
-            pane,
+            live_id,
             room_id,
             is_from_popover,
         });
@@ -61,7 +61,7 @@ impl MainWindow {
     /// 字数上限和表情跟着账号变, 换了以后重新查询
     fn choose_sender(&mut self, room_id: u64, id: AccountId) {
         let sender = (!self.accounts.is_default(id)).then_some(id);
-        for live in self.panes.contents_mut() {
+        for live in lives_mut(&mut self.panes, &mut self.popouts) {
             if live.is_room(room_id) {
                 live.sender = sender;
             }
@@ -74,8 +74,7 @@ impl MainWindow {
 
     /// 直播间选过的, 并且还能用的非默认账号
     fn chosen_sender(&self, room_id: u64) -> Option<AccountId> {
-        let pane = self.panes.find(|live| live.is_room(room_id))?;
-        let id = self.panes.get(pane)?.sender?;
+        let id = self.lives().find(|live| live.is_room(room_id))?.sender?;
         let is_usable = self.accounts.account(id).is_some() && !self.accounts.needs_login(id);
 
         is_usable.then_some(id)
@@ -83,30 +82,34 @@ impl MainWindow {
 }
 
 /// 输入框最左边的头像, 点开切换账号
-pub(super) fn button(window: &MainWindow, pane: PaneId, account: &SavedAccount) -> El {
+pub(super) fn button(window: &MainWindow, live_id: LiveId, account: &SavedAccount) -> El {
     let room_id = window
-        .panes
-        .get(pane)
+        .live(live_id)
         .and_then(|live| live.room.as_ref())
         .map_or(0, |room| room.id);
 
-    pressable(rune::row(), button_key(pane), "切换发弹幕的账号")
+    pressable(rune::row(), button_key(live_id), "切换发弹幕的账号")
         .size(theme::ICON_BUTTON, theme::ICON_BUTTON)
         .center()
         .radius(theme::ICON_BUTTON / 2.0)
         .hover_fill(theme::HOVER_FILL)
         .help(format!("发言账号：{}", account.name))
-        .on_press(move |window: &mut MainWindow| window.open_senders(pane, room_id))
+        .on_press(move |window: &mut MainWindow| window.open_senders(live_id, room_id))
         .child(window.picture(&account.name, &account.avatar_url, AVATAR))
 }
 
 /// 头像按钮的标识, 切换账号的弹层对齐它
-fn button_key(pane: PaneId) -> String {
-    format!("composer/{pane:?}/sender")
+fn button_key(live_id: LiveId) -> String {
+    format!("composer/{live_id:?}/sender")
 }
 
 /// 切换账号的弹层: 所有能用的账号, 现在用的打勾
-pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popover: bool) -> El {
+pub(super) fn view(
+    window: &MainWindow,
+    live_id: LiveId,
+    room_id: u64,
+    is_from_popover: bool,
+) -> El {
     let current = window.sender(room_id).map(|account| account.id);
     let rows = window
         .accounts
@@ -128,20 +131,20 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popo
 
     // 窄窗格的头像在输入弹层里, 打开这里时输入弹层已经关上, 改挂在发弹幕按钮上
     let anchor = if is_from_popover {
-        composer::compose_button_key(pane)
+        composer::compose_button_key(live_id)
     } else {
-        button_key(pane)
+        button_key(live_id)
     };
 
     popover(
-        format!("senders/{pane:?}"),
+        format!("senders/{live_id:?}"),
         anchor,
         Side::Top,
         Align::Start,
         content,
         MainWindow::close_overlay,
     )
-    .hover_group_shared(pane::hover_group(pane))
+    .hover_group_shared(pane::hover_group(live_id))
 }
 
 /// 一个账号, 点了以后用它在这个直播间发弹幕

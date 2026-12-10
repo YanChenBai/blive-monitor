@@ -7,7 +7,7 @@ use blm_ui::{
 };
 use rune::{Color, El, Tx, col, el, row, spacer, text};
 
-use super::{MainWindow, Overlay};
+use super::{MainWindow, Overlay, lives_mut};
 use crate::accounts::{AccountId, SavedAccount};
 use crate::background::{Message, Outbox};
 use crate::login;
@@ -183,7 +183,7 @@ impl MainWindow {
             }
         }
 
-        for live in self.panes.contents_mut() {
+        for live in lives_mut(&mut self.panes, &mut self.popouts) {
             live.switch_account(services);
         }
 

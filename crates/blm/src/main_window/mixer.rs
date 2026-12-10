@@ -1,9 +1,8 @@
-use blm_layout::PaneId;
 use blm_ui::{Origin, Slider, icon_button, icons, modal_content_width, modal_from, theme};
 use rune::{El, col, el, icon, row, text};
 
 use super::flyout::rounded;
-use super::{MainWindow, Overlay};
+use super::{MainWindow, Overlay, lives_mut};
 use crate::live::{Live, MasterVolume};
 
 /// 一条推子占的宽度
@@ -30,7 +29,7 @@ impl MainWindow {
     pub(super) fn change_master(&mut self, change: impl FnOnce(&mut MasterVolume)) {
         change(&mut self.master);
 
-        for live in self.panes.contents_mut() {
+        for live in lives_mut(&mut self.panes, &mut self.popouts) {
             live.set_master(self.master);
         }
     }
@@ -38,11 +37,16 @@ impl MainWindow {
 
 /// 生成调音台, 总音量固定在左边, 其余放不下时横向滚动
 pub(super) fn view(window: &MainWindow) -> [El; 2] {
-    let lives = window
+    // 窗格里的按位置排, 独立窗口里的排在后面
+    let in_panes = window
         .panes
         .reading_order()
         .into_iter()
-        .filter_map(|pane| Some(live_strip(window, pane, window.panes.get(pane)?)));
+        .filter_map(|pane| window.panes.get(pane));
+    let in_popouts = window.popouts.iter().map(|popout| &popout.live);
+    let lives = in_panes
+        .chain(in_popouts)
+        .map(|live| live_strip(window, live));
     let lives = row()
         .key("mixer/lives")
         .min_w(0.0)
@@ -88,7 +92,8 @@ fn master_strip(master: MasterVolume) -> El {
 }
 
 /// 一个直播的音量
-fn live_strip(window: &MainWindow, pane: PaneId, live: &Live) -> El {
+fn live_strip(window: &MainWindow, live: &Live) -> El {
+    let live_id = live.id;
     // 还没有获取到直播间信息时用房间号代替名字
     let (name, picture) = match &live.room {
         Some(room) => (room.name.clone(), window.avatar(room, AVATAR)),
@@ -96,10 +101,10 @@ fn live_strip(window: &MainWindow, pane: PaneId, live: &Live) -> El {
     };
     let key = format!("mixer/{}", live.id.0);
     let slider = slider(&key, &name, live.volume()).build(move |window: &mut MainWindow, value| {
-        window.with_live(pane, |live, _| live.set_volume(rounded(value)));
+        window.with_live(live_id, |live, _| live.set_volume(rounded(value)));
     });
     let mute = mute_button(&format!("{key}/mute"), &name, live.volume()).on_press(
-        move |window: &mut MainWindow| window.with_live(pane, |live, _| live.toggle_muted()),
+        move |window: &mut MainWindow| window.with_live(live_id, |live, _| live.toggle_muted()),
     );
 
     strip(&name, live.volume(), [picture, slider, mute])

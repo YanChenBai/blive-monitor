@@ -327,22 +327,28 @@ fn runtime_with_room() -> Runtime<MainWindow> {
     runtime
 }
 
+/// 第一个窗格里直播的标识
+fn first_live(runtime: &Runtime<MainWindow>) -> LiveId {
+    let pane = first_pane(runtime);
+    runtime.state.panes.get(pane).unwrap().id
+}
+
 /// 第一个窗格里输入框的标识
 fn composer_input(runtime: &Runtime<MainWindow>) -> String {
-    format!("composer/{:?}/input", first_pane(runtime))
+    composer::input_key(first_live(runtime))
 }
 
 /// 把焦点放到第一个窗格的输入框
 fn focus_composer(runtime: &mut Runtime<MainWindow>) {
-    let pane = first_pane(runtime);
-    runtime.update(|window, tx| window.focus_composer(pane, tx));
+    let live_id = first_live(runtime);
+    runtime.update(|window, tx| window.focus_composer(live_id, tx));
     runtime.frame(0.016);
 }
 
 #[test]
 fn composer_asks_to_log_in_without_an_account() {
     let runtime = runtime_with_room();
-    let login = format!("composer/{:?}/login", first_pane(&runtime));
+    let login = format!("composer/{:?}/login", first_live(&runtime));
     assert!(runtime.find(&login).is_some());
 }
 
@@ -380,8 +386,8 @@ fn escape_unfocuses_the_composer() {
 fn enter_over_a_pane_focuses_the_composer() {
     let mut runtime = runtime_with_room();
     sign_in(&mut runtime, 1);
-    let pane = first_pane(&runtime);
-    runtime.update(|window, _| window.hovered = Some(pane));
+    let live_id = first_live(&runtime);
+    runtime.update(|window, _| window.hovered = Some(live_id));
     let enter = KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
@@ -401,26 +407,26 @@ fn runtime_with_narrow_pane() -> Runtime<MainWindow> {
     runtime
 }
 
-/// 有直播的窗格
-fn live_pane(runtime: &Runtime<MainWindow>) -> PaneId {
-    runtime.state.panes.find(|_| true).unwrap()
+/// 窗格里唯一的直播
+fn only_live(runtime: &Runtime<MainWindow>) -> LiveId {
+    runtime.state.lives().next().unwrap().id
 }
 
 #[test]
 fn narrow_pane_offers_a_compose_button() {
     let runtime = runtime_with_narrow_pane();
-    let button = composer::compose_button_key(live_pane(&runtime));
+    let button = composer::compose_button_key(only_live(&runtime));
     assert!(runtime.find(&button).is_some());
 }
 
 #[test]
 fn compose_button_opens_the_input_as_a_popover() {
     let mut runtime = runtime_with_narrow_pane();
-    let pane = live_pane(&runtime);
-    runtime.click(&composer::compose_button_key(pane));
+    let live_id = only_live(&runtime);
+    runtime.click(&composer::compose_button_key(live_id));
     assert!(matches!(
         runtime.state.overlay,
-        Some(Overlay::Composer { pane: opened, .. }) if opened == pane
+        Some(Overlay::Composer { live_id: opened, .. }) if opened == live_id
     ));
 }
 
@@ -436,11 +442,11 @@ fn runtime_with_two_accounts() -> Runtime<MainWindow> {
 #[test]
 fn sender_avatar_opens_the_account_popover() {
     let mut runtime = runtime_with_two_accounts();
-    let pane = first_pane(&runtime);
-    runtime.click(&format!("composer/{pane:?}/sender"));
+    let live_id = first_live(&runtime);
+    runtime.click(&format!("composer/{live_id:?}/sender"));
     assert!(matches!(
         runtime.state.overlay,
-        Some(Overlay::Senders { pane: opened, .. }) if opened == pane
+        Some(Overlay::Senders { live_id: opened, .. }) if opened == live_id
     ));
 }
 
@@ -458,7 +464,8 @@ fn choosing_another_account_is_remembered_for_the_room() {
         .find(|id| !runtime.state.accounts.is_default(*id))
         .unwrap();
 
-    runtime.click(&format!("composer/{pane:?}/sender"));
+    let live_id = first_live(&runtime);
+    runtime.click(&format!("composer/{live_id:?}/sender"));
     runtime.settle_all();
     runtime.click(&format!("senders/{}", other.0));
     assert_eq!(
@@ -521,45 +528,45 @@ fn removing_from_a_card_does_not_play_it() {
     assert!(runtime.state.library.find(1).is_none() && runtime.state.page == Page::Rooms);
 }
 
-/// 第一个窗格里的直播放到了独立窗口里
-fn runtime_with_popout() -> Runtime<MainWindow> {
+/// 第一个窗格里的直播放到了独立窗口里, 返回直播的标识
+fn runtime_with_popout() -> (Runtime<MainWindow>, LiveId) {
     let mut runtime = runtime_with_room();
+    let live_id = first_live(&runtime);
     let pane = first_pane(&runtime);
     runtime.update(|window, tx| window.pop_out(pane, tx));
     runtime.frame(0.016);
 
-    runtime
-}
-
-/// 第一个窗格里直播的标识
-fn first_live(runtime: &Runtime<MainWindow>) -> LiveId {
-    let pane = first_pane(runtime);
-    runtime.state.panes.get(pane).unwrap().id
+    (runtime, live_id)
 }
 
 #[test]
-fn popped_live_leaves_a_placeholder_in_its_pane() {
-    let runtime = runtime_with_popout();
-    let id = first_live(&runtime);
-    assert!(runtime.find(&format!("popped/{}", id.0)).is_some());
+fn popping_out_frees_the_pane() {
+    let (runtime, _) = runtime_with_popout();
+    assert!(runtime.state.panes.is_empty());
 }
 
 #[test]
-fn bringing_back_shows_the_live_in_its_pane_again() {
-    let mut runtime = runtime_with_popout();
-    let id = first_live(&runtime);
-    runtime.click(&format!("popped/{}/back", id.0));
-    runtime.frame(0.016);
-    assert!(!runtime.state.is_popped(id));
+fn popped_live_keeps_playing() {
+    let (runtime, live_id) = runtime_with_popout();
+    assert!(runtime.state.is_popped(live_id));
 }
 
 #[test]
-fn removing_the_live_closes_its_popout() {
-    let mut runtime = runtime_with_popout();
-    let pane = first_pane(&runtime);
-    runtime.update(|window, _| {
-        window.panes.take(pane);
-    });
-    runtime.update(|window, _| window.close_orphan_popouts());
+fn bringing_back_puts_the_live_into_an_empty_pane() {
+    let (mut runtime, live_id) = runtime_with_popout();
+    runtime.update(|window, _| window.bring_back(live_id));
+    assert!(
+        runtime
+            .state
+            .panes
+            .find(|live| live.id == live_id)
+            .is_some()
+    );
+}
+
+#[test]
+fn bringing_back_closes_the_popout() {
+    let (mut runtime, live_id) = runtime_with_popout();
+    runtime.update(|window, _| window.bring_back(live_id));
     assert!(runtime.state.popouts.is_empty());
 }

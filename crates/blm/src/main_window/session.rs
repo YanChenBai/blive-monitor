@@ -146,7 +146,9 @@ impl MainWindow {
     ///
     /// 关闭直播之前也要调用
     pub(super) fn remember_settings(&mut self) {
-        for (_, live) in self.panes.contents() {
+        let lives = self.panes.contents().map(|(_, live)| live);
+        let lives = lives.chain(self.popouts.iter().map(|popout| &popout.live));
+        for live in lives {
             self.library.remember(live.room_id, live.settings());
         }
     }

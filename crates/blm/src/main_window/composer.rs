@@ -3,13 +3,12 @@
 use std::collections::HashMap;
 
 use blm_api::{ApiError, Client, EmoticonPackage, Message as Danmaku};
-use blm_layout::PaneId;
 use blm_ui::{capsule, disabled, floating, icon_button, icons, pressable, theme};
 use rune::{Align, Color, El, Key, KeyEvent, Side, TextEdit, Tx, text, text_input};
 
 use super::{MainWindow, Overlay, controls, pane, senders};
 use crate::background::{Message, Outbox, Task};
-use crate::live::Live;
+use crate::live::{Live, LiveId};
 
 /// 还没查到字数上限时用的值
 ///
@@ -69,7 +68,7 @@ pub(super) struct Composer {
     pub(super) emoticon_tab: Option<usize>,
 
     /// 正在输入的窗格, 这时控件不隐藏
-    focused: Option<PaneId>,
+    focused: Option<LiveId>,
 }
 
 impl Composer {
@@ -79,8 +78,8 @@ impl Composer {
     }
 
     /// 是否在这个窗格里输入
-    pub(super) fn is_focused_in(&self, pane: PaneId) -> bool {
-        self.focused == Some(pane)
+    pub(super) fn is_focused_in(&self, live_id: LiveId) -> bool {
+        self.focused == Some(live_id)
     }
 
     /// 直播间的字数上限, 没查到时用默认值
@@ -107,26 +106,26 @@ impl Composer {
 
 impl MainWindow {
     /// 打开窄窗格的输入弹层并把焦点放进去; 没有登录时打开登录窗口
-    fn open_compose(&mut self, pane: PaneId, room_id: u64, tx: &mut Tx) {
+    fn open_compose(&mut self, live_id: LiveId, room_id: u64, tx: &mut Tx) {
         if self.accounts.default_account().is_none() {
             self.log_in(tx);
             return;
         }
 
         self.flyout.close();
-        self.overlay = Some(Overlay::Composer { pane, room_id });
-        tx.focus(input_key(pane), false);
+        self.overlay = Some(Overlay::Composer { live_id, room_id });
+        tx.focus(input_key(live_id), false);
     }
 
     /// 把焦点放到窗格的输入框; 没有登录时打开登录窗口
-    pub(super) fn focus_composer(&mut self, pane: PaneId, tx: &mut Tx) {
+    pub(super) fn focus_composer(&mut self, live_id: LiveId, tx: &mut Tx) {
         if self.accounts.default_account().is_none() {
             self.log_in(tx);
             return;
         }
 
         self.flyout.close();
-        tx.focus(input_key(pane), false);
+        tx.focus(input_key(live_id), false);
     }
 
     /// 直播间换了发弹幕的账号, 上限和表情要重新查询
@@ -222,11 +221,11 @@ impl MainWindow {
     }
 
     /// 输入框得到或失去焦点; 第一次输入时查询这个直播间的字数上限
-    fn composer_focused(&mut self, pane: PaneId, room_id: u64, is_focused: bool) {
+    fn composer_focused(&mut self, live_id: LiveId, room_id: u64, is_focused: bool) {
         if is_focused {
-            self.composer.focused = Some(pane);
+            self.composer.focused = Some(live_id);
             self.request_limit(room_id);
-        } else if self.composer.focused == Some(pane) {
+        } else if self.composer.focused == Some(live_id) {
             self.composer.focused = None;
         }
     }
@@ -272,13 +271,13 @@ fn can_send(text: &str, limit: usize) -> bool {
 }
 
 /// 窗格里输入框的标识
-pub(super) fn input_key(pane: PaneId) -> String {
-    format!("composer/{pane:?}/input")
+pub(super) fn input_key(live_id: LiveId) -> String {
+    format!("composer/{live_id:?}/input")
 }
 
 /// 表情按钮的标识, 表情弹层对齐它
-pub(super) fn emoticon_button_key(pane: PaneId) -> String {
-    format!("composer/{pane:?}/emoticons")
+pub(super) fn emoticon_button_key(live_id: LiveId) -> String {
+    format!("composer/{live_id:?}/emoticons")
 }
 
 /// 控制条中间的输入框; 还没有直播间信息或者窗格太窄时返回 `None`
@@ -286,7 +285,12 @@ pub(super) fn emoticon_button_key(pane: PaneId) -> String {
 /// 从左到右是输入框, 字数, 表情和发送; 没有登录时是一个登录按钮
 ///
 /// `is_inline` 为假时控制条放不下, 不显示
-pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, is_inline: bool) -> Option<El> {
+pub(super) fn view(
+    window: &MainWindow,
+    live_id: LiveId,
+    live: &Live,
+    is_inline: bool,
+) -> Option<El> {
     let room_id = live.room.as_ref()?.id;
     if !is_inline {
         return None;
@@ -294,7 +298,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, is_inline: bo
 
     // 两边的空白各占一份, 输入框占大头, 窗格宽时到上限为止, 留在中间
     Some(
-        input_bar(window, pane, room_id)
+        input_bar(window, live_id, room_id)
             .grow(BAR_GROW)
             .min_w(MIN_BAR_WIDTH)
             .max_w(MAX_WIDTH),
@@ -302,15 +306,15 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, is_inline: bo
 }
 
 /// 控制条放不下输入框时, 在右边胶囊里放一个按钮, 点开弹层输入
-pub(super) fn compose_button(pane: PaneId, live: &Live, is_inline: bool) -> Option<El> {
+pub(super) fn compose_button(live_id: LiveId, live: &Live, is_inline: bool) -> Option<El> {
     let room_id = live.room.as_ref()?.id;
     if is_inline {
         return None;
     }
 
     Some(
-        icon_button(compose_button_key(pane), &icons::COMPOSE, "发弹幕").on_press_tx(
-            move |window: &mut MainWindow, tx: &mut Tx| window.open_compose(pane, room_id, tx),
+        icon_button(compose_button_key(live_id), &icons::COMPOSE, "发弹幕").on_press_tx(
+            move |window: &mut MainWindow, tx: &mut Tx| window.open_compose(live_id, room_id, tx),
         ),
     )
 }
@@ -318,26 +322,26 @@ pub(super) fn compose_button(pane: PaneId, live: &Live, is_inline: bool) -> Opti
 /// 窄窗格里输入用的弹层, 挂在发弹幕按钮上面
 ///
 /// 输入框本身就是一条胶囊, 直接浮在上面, 不再套弹层的底板; 和下面的设置胶囊右边对齐
-pub(super) fn popover_view(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
+pub(super) fn popover_view(window: &MainWindow, live_id: LiveId, room_id: u64) -> El {
     floating(
-        format!("composer/{pane:?}/popover"),
-        controls::settings_key(pane),
+        format!("composer/{live_id:?}/popover"),
+        controls::settings_key(live_id),
         Side::Top,
         Align::End,
-        input_bar(window, pane, room_id).w(POPOVER_WIDTH),
+        input_bar(window, live_id, room_id).w(POPOVER_WIDTH),
         MainWindow::close_overlay,
     )
-    .hover_group_shared(pane::hover_group(pane))
+    .hover_group_shared(pane::hover_group(live_id))
 }
 
 /// 发弹幕按钮的标识, 窄窗格的输入弹层和表情弹层对齐它
-pub(super) fn compose_button_key(pane: PaneId) -> String {
-    format!("composer/{pane:?}/compose")
+pub(super) fn compose_button_key(live_id: LiveId) -> String {
+    format!("composer/{live_id:?}/compose")
 }
 
 /// 输入框所在的胶囊: 输入框, 字数, 表情和发送; 没有登录时是一个登录按钮
-fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
-    let key = format!("composer/{pane:?}");
+fn input_bar(window: &MainWindow, live_id: LiveId, room_id: u64) -> El {
+    let key = format!("composer/{live_id:?}");
     let Some(account) = window.sender(room_id) else {
         let log_in = pressable(rune::row(), format!("{key}/login"), "登录后发弹幕")
             .grow(1.0)
@@ -358,7 +362,7 @@ fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
     let length = draft.text.trim().chars().count();
 
     let input = text_input(draft, theme::TEXT)
-        .key(input_key(pane))
+        .key(input_key(live_id))
         .single_line()
         .label(format!("以 {} 的身份发弹幕", account.name))
         .placeholder("发个弹幕 (Enter)", PLACEHOLDER)
@@ -377,7 +381,7 @@ fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
         .on_input_key(handle_key)
         .on_submit(move |window: &mut MainWindow, _| window.send_draft(room_id))
         .on_focus_change(move |window: &mut MainWindow, is_focused, _| {
-            window.composer_focused(pane, room_id, is_focused);
+            window.composer_focused(live_id, room_id, is_focused);
         });
 
     // 没写字时不显示字数, 输入框更干净
@@ -394,14 +398,14 @@ fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
             .pr(4.0)
     });
 
-    let emoticons = icon_button(emoticon_button_key(pane), &icons::EMOTICON, "表情")
-        .on_press(move |window: &mut MainWindow| window.open_emoticons(pane, room_id));
+    let emoticons = icon_button(emoticon_button_key(live_id), &icons::EMOTICON, "表情")
+        .on_press(move |window: &mut MainWindow| window.open_emoticons(live_id, room_id));
     let send = icon_button(format!("{key}/send"), &icons::SEND, "发送")
         .on_press(move |window: &mut MainWindow| window.send_draft(room_id));
     let can_send_now = !composer.is_sending(room_id) && can_send(&draft.text, limit);
     let send = disabled(send, !can_send_now);
 
-    let sender = senders::button(window, pane, account);
+    let sender = senders::button(window, live_id, account);
     let children = [sender, input]
         .into_iter()
         .chain(count)

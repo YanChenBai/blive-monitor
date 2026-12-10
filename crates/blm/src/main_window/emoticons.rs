@@ -1,13 +1,13 @@
 //! 选表情的弹层: 上面是表情包的标签, 下面是选中表情包里的表情
 
 use blm_api::{ApiError, Emoticon, EmoticonPackage, Message as Danmaku};
-use blm_layout::PaneId;
 use blm_ui::{disabled, popover, pressable, selected, theme};
 use rune::{Align, El, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
 
 use super::composer;
 use super::{MainWindow, Overlay, pane};
 use crate::background::Message;
+use crate::live::LiveId;
 
 /// 弹层内容的宽度, 格子的大小按列数分
 const WIDTH: f32 = 336.0;
@@ -47,11 +47,11 @@ const TAB_SHADOW_ROOM: f32 = 6.0;
 
 impl MainWindow {
     /// 打开窗格的表情弹层, 还没有表情时开始查询
-    pub(super) fn open_emoticons(&mut self, pane: PaneId, room_id: u64) {
+    pub(super) fn open_emoticons(&mut self, live_id: LiveId, room_id: u64) {
         let is_from_popover = matches!(self.overlay, Some(Overlay::Composer { .. }));
         self.flyout.close();
         self.overlay = Some(Overlay::Emoticons {
-            pane,
+            live_id,
             room_id,
             is_from_popover,
         });
@@ -93,10 +93,10 @@ impl MainWindow {
     /// 选了一个表情
     ///
     /// 文字表情写进输入框, 弹层不关, 可以接着选; 图片表情直接发送并关闭弹层
-    fn pick_emoticon(&mut self, pane: PaneId, room_id: u64, emoticon: &Emoticon, tx: &mut Tx) {
+    fn pick_emoticon(&mut self, live_id: LiveId, room_id: u64, emoticon: &Emoticon, tx: &mut Tx) {
         if emoticon.is_text() {
             self.composer.insert(room_id, &emoticon.name);
-            tx.focus(composer::input_key(pane), false);
+            tx.focus(composer::input_key(live_id), false);
             return;
         }
 
@@ -148,7 +148,12 @@ fn image_urls(packages: &[EmoticonPackage]) -> Vec<String> {
 /// 表情弹层, 挂在输入框的表情按钮上面
 ///
 /// 和窗格共用悬停状态, 鼠标移到弹层上时控件不消失
-pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popover: bool) -> El {
+pub(super) fn view(
+    window: &MainWindow,
+    live_id: LiveId,
+    room_id: u64,
+    is_from_popover: bool,
+) -> El {
     let packages: &[EmoticonPackage] = window
         .composer
         .emoticons
@@ -162,27 +167,27 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, room_id: u64, is_from_popo
             Some((index, package)) => col()
                 .gap(8.0)
                 .child(tabs(window, packages, index))
-                .child(grid(window, pane, room_id, index, package)),
+                .child(grid(window, live_id, room_id, index, package)),
             None if is_loaded => hint("这个直播间没有可用的表情"),
             None => hint("正在加载表情…"),
         };
 
     // 窄窗格的表情按钮在输入弹层里, 打开表情时输入弹层已经关上, 改挂在发弹幕按钮上
     let anchor = if is_from_popover {
-        composer::compose_button_key(pane)
+        composer::compose_button_key(live_id)
     } else {
-        composer::emoticon_button_key(pane)
+        composer::emoticon_button_key(live_id)
     };
 
     popover(
-        format!("emoticons/{pane:?}"),
+        format!("emoticons/{live_id:?}"),
         anchor,
         Side::Top,
         Align::End,
         content,
         MainWindow::close_overlay,
     )
-    .hover_group_shared(pane::hover_group(pane))
+    .hover_group_shared(pane::hover_group(live_id))
 }
 
 /// 表情包每行放几个: 文字表情 8 个, 通用表情 4 个, 其他 6 个
@@ -273,7 +278,7 @@ fn tab(window: &MainWindow, index: usize, package: &EmoticonPackage, is_current:
 /// B 站记了最近用过的表情时, 先放在常用下面, 再列出全部
 fn grid(
     window: &MainWindow,
-    pane: PaneId,
+    live_id: LiveId,
     room_id: u64,
     index: usize,
     package: &EmoticonPackage,
@@ -287,7 +292,7 @@ fn grid(
             .map(move |emoticons| {
                 let cells = emoticons
                     .iter()
-                    .map(|emoticon| cell(window, pane, room_id, name, emoticon, width, height));
+                    .map(|emoticon| cell(window, live_id, room_id, name, emoticon, width, height));
                 row().children(cells)
             })
             .collect::<Vec<_>>()
@@ -333,7 +338,7 @@ fn cell_height(package: &EmoticonPackage, columns: u8, width: f32) -> f32 {
 /// 同一个表情会同时出现在常用和全部里, `section` 用来区分它们的标识
 fn cell(
     window: &MainWindow,
-    pane: PaneId,
+    live_id: LiveId,
     room_id: u64,
     section: &str,
     emoticon: &Emoticon,
@@ -361,7 +366,7 @@ fn cell(
         .hover_fill(theme::HOVER_FILL)
         .help(help)
         .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
-            window.pick_emoticon(pane, room_id, &picked, tx);
+            window.pick_emoticon(live_id, room_id, &picked, tx);
         })
         .child(image);
 

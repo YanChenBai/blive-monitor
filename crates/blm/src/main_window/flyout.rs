@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use blm_api::Quality;
-use blm_layout::PaneId;
 use blm_ui::{
     ButtonKind, Slider, block_button, disabled, list_item, menu_panel, selected, setting_slider,
     surface, theme,
@@ -43,7 +42,7 @@ pub(super) enum Kind {
 #[derive(Default)]
 pub(super) struct Flyout {
     /// 打开的面板和它所属的窗格
-    open: Option<(PaneId, Kind)>,
+    open: Option<(LiveId, Kind)>,
 
     /// 鼠标是否在面板上
     is_hovered: bool,
@@ -61,11 +60,11 @@ impl Flyout {
     }
 
     /// 鼠标移到按钮上时打开面板, 离开并且没有移到面板上时关闭
-    fn set_anchor_hovered(&mut self, pane: PaneId, kind: Kind, is_inside: bool) {
+    fn set_anchor_hovered(&mut self, live_id: LiveId, kind: Kind, is_inside: bool) {
         if is_inside {
-            self.open = Some((pane, kind));
+            self.open = Some((live_id, kind));
             self.is_hovered = false;
-        } else if self.open == Some((pane, kind)) && !self.is_hovered {
+        } else if self.open == Some((live_id, kind)) && !self.is_hovered {
             self.open = None;
         }
     }
@@ -82,12 +81,12 @@ impl Flyout {
 /// 让按钮悬停时打开面板
 ///
 /// 会设置元素的 `key`
-pub(super) fn anchor(button: El, pane: PaneId, kind: Kind) -> El {
+pub(super) fn anchor(button: El, live_id: LiveId, kind: Kind) -> El {
     button
-        .key(anchor_key(pane, kind))
+        .key(anchor_key(live_id, kind))
         .hover_delays(Duration::ZERO, LEAVE_DELAY)
         .on_hover_change(move |window: &mut MainWindow, is_inside, _| {
-            window.flyout.set_anchor_hovered(pane, kind, is_inside);
+            window.flyout.set_anchor_hovered(live_id, kind, is_inside);
         })
 }
 
@@ -95,23 +94,23 @@ pub(super) fn anchor(button: El, pane: PaneId, kind: Kind) -> El {
 ///
 /// `popout` 是要生成的独立窗口里的直播, 主窗口为空; 面板只出现在它的按钮所在的窗口
 pub(super) fn view(window: &MainWindow, popout: Option<LiveId>) -> Option<El> {
-    let (pane, kind) = window.flyout.open?;
-    if window.popout_of(pane) != popout {
+    let (live_id, kind) = window.flyout.open?;
+    if window.is_popped(live_id).then_some(live_id) != popout {
         return None;
     }
 
-    let live = window.panes.get(pane)?;
+    let live = window.live(live_id)?;
     let content = match kind {
-        Kind::Volume => volume(pane, live),
-        Kind::Danmaku => danmaku(window, pane, live.danmaku.settings()),
-        Kind::Quality => quality(pane, live),
+        Kind::Volume => volume(live_id, live),
+        Kind::Danmaku => danmaku(window, live_id, live.danmaku.settings()),
+        Kind::Quality => quality(live_id, live),
     };
 
     Some(
         surface(content, Side::Top, Align::Center)
-            .key(format!("flyout/{pane:?}/{kind:?}"))
-            .anchored_fit(anchor_key(pane, kind), Side::Top, Align::Center, GAP)
-            .hover_group_shared(pane::hover_group(pane))
+            .key(format!("flyout/{live_id:?}/{kind:?}"))
+            .anchored_fit(anchor_key(live_id, kind), Side::Top, Align::Center, GAP)
+            .hover_group_shared(pane::hover_group(live_id))
             .hit()
             .hover_delays(Duration::ZERO, LEAVE_DELAY)
             .on_hover_change(|window: &mut MainWindow, is_inside, _| {
@@ -121,18 +120,18 @@ pub(super) fn view(window: &MainWindow, popout: Option<LiveId>) -> Option<El> {
 }
 
 /// 面板对齐的按钮的标识
-fn anchor_key(pane: PaneId, kind: Kind) -> String {
-    format!("control/{pane:?}/{kind:?}")
+fn anchor_key(live_id: LiveId, kind: Kind) -> String {
+    format!("control/{live_id:?}/{kind:?}")
 }
 
 /// 音量滑条
-fn volume(pane: PaneId, live: &Live) -> El {
+fn volume(live_id: LiveId, live: &Live) -> El {
     let value = f32::from(live.volume());
     let slider = Slider::new("flyout/volume", "音量", value)
         .length(SLIDER_LENGTH)
         .vertical()
         .build(move |window: &mut MainWindow, value| {
-            window.with_live(pane, |live, _| live.set_volume(rounded(value)));
+            window.with_live(live_id, |live, _| live.set_volume(rounded(value)));
         });
 
     labelled_slider(value, slider)
@@ -141,24 +140,24 @@ fn volume(pane: PaneId, live: &Live) -> El {
 /// 行数和字号的横向滑条, 下面是用于全部窗格的按钮
 ///
 /// 只有一个直播时没有别的窗格可用, 按钮不可点
-fn danmaku(window: &MainWindow, pane: PaneId, settings: DanmakuSettings) -> El {
+fn danmaku(window: &MainWindow, live_id: LiveId, settings: DanmakuSettings) -> El {
     let rows = Slider::new("flyout/rows", "弹幕行数", f32::from(settings.rows))
         .range(f32::from(*DANMAKU_ROWS.start())..=f32::from(*DANMAKU_ROWS.end()))
         .length(DANMAKU_SLIDER_LENGTH)
         .build(move |window: &mut MainWindow, value| {
-            change_danmaku(window, pane, |settings| settings.rows = rounded(value));
+            change_danmaku(window, live_id, |settings| settings.rows = rounded(value));
         });
     let font_size = Slider::new("flyout/font-size", "弹幕字号", settings.font_size)
         .range(DANMAKU_FONT_SIZE)
         .length(DANMAKU_SLIDER_LENGTH)
         .build(move |window: &mut MainWindow, value| {
-            change_danmaku(window, pane, |settings| settings.font_size = value);
+            change_danmaku(window, live_id, |settings| settings.font_size = value);
         });
 
     let apply = block_button("flyout/apply-to-all", "用于全部窗格", ButtonKind::Secondary)
         .mt(4.0)
         .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
-            apply_danmaku_to_all(window, pane, tx);
+            apply_danmaku_to_all(window, live_id, tx);
         });
     let has_others = window.panes.contents().nth(1).is_some();
     let rows = setting_slider("行数", settings.rows.to_string(), rows);
@@ -173,10 +172,10 @@ fn danmaku(window: &MainWindow, pane: PaneId, settings: DanmakuSettings) -> El {
 /// 修改一个窗格的弹幕设置
 pub(super) fn change_danmaku(
     window: &mut MainWindow,
-    pane: PaneId,
+    live_id: LiveId,
     change: impl FnOnce(&mut DanmakuSettings),
 ) {
-    window.with_live(pane, |live, _| {
+    window.with_live(live_id, |live, _| {
         let mut settings = live.danmaku.settings();
         change(&mut settings);
         live.danmaku.set_settings(settings);
@@ -186,8 +185,8 @@ pub(super) fn change_danmaku(
 /// 把行数和字号用到所有窗格, 不改变各自的开关
 ///
 /// 别的窗格的弹幕可能正好没有变化, 所以用提示告诉用户已经用上了
-fn apply_danmaku_to_all(window: &mut MainWindow, pane: PaneId, tx: &mut Tx) {
-    let Some(source) = window.panes.get(pane).map(|live| live.danmaku.settings()) else {
+fn apply_danmaku_to_all(window: &mut MainWindow, live_id: LiveId, tx: &mut Tx) {
+    let Some(source) = window.live(live_id).map(|live| live.danmaku.settings()) else {
         return;
     };
 
@@ -205,23 +204,23 @@ fn apply_danmaku_to_all(window: &mut MainWindow, pane: PaneId, tx: &mut Tx) {
 }
 
 /// 清晰度列表, 第一项是自动
-fn quality(pane: PaneId, live: &Live) -> El {
-    let automatic = quality_item(pane, None, "自动", live.chosen_quality().is_none());
+fn quality(live_id: LiveId, live: &Live) -> El {
+    let automatic = quality_item(live_id, None, "自动", live.chosen_quality().is_none());
     let options = live.quality_options().iter().map(|option| {
         let is_chosen = live.chosen_quality() == Some(option.quality);
-        quality_item(pane, Some(option.quality), &option.name, is_chosen)
+        quality_item(live_id, Some(option.quality), &option.name, is_chosen)
     });
 
     menu_panel("清晰度", std::iter::once(automatic).chain(options)).min_w(112.0)
 }
 
 /// 一种清晰度, `None` 表示自动
-fn quality_item(pane: PaneId, quality: Option<Quality>, name: &str, is_chosen: bool) -> El {
+fn quality_item(live_id: LiveId, quality: Option<Quality>, name: &str, is_chosen: bool) -> El {
     let item = list_item(format!("flyout/quality/{quality:?}"), name)
         .role("menuitem")
         .justify_center()
         .on_press(move |window: &mut MainWindow| {
-            window.with_live(pane, |live, services| {
+            window.with_live(live_id, |live, services| {
                 live.choose_quality(quality, services);
             });
             window.flyout.close();

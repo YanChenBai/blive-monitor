@@ -27,6 +27,7 @@ pub(super) fn pane_menu(window: &MainWindow, pane: PaneId, x: f32, y: f32) -> Ve
 
 /// 有直播的窗格的菜单项
 fn live_items(window: &MainWindow, pane: PaneId, live: &Live) -> Vec<El> {
+    let live_id = live.id;
     let solo = if window.panes.solo() == Some(pane) {
         "还原窗格"
     } else {
@@ -49,10 +50,10 @@ fn live_items(window: &MainWindow, pane: PaneId, live: &Live) -> Vec<El> {
             },
         ),
         action("menu/refresh", &icons::REFRESH, "刷新", move |window| {
-            window.with_live(pane, Live::refresh);
+            window.with_live(live_id, Live::refresh);
         }),
         action("menu/mute", mute_icon, mute, move |window| {
-            window.with_live(pane, |live, _| live.toggle_muted());
+            window.with_live(live_id, |live, _| live.toggle_muted());
         }),
         action(
             "menu/replace",

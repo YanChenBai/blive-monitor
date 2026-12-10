@@ -177,8 +177,8 @@ struct MainWindow {
     /// 正在看的页面
     page: Page,
 
-    /// 鼠标所在的窗格
-    hovered: Option<PaneId>,
+    /// 鼠标所在的直播, 在窗格或者独立窗口里
+    hovered: Option<LiveId>,
 
     /// 下一次刷新开播时长的时间
     next_tick: f64,
@@ -231,8 +231,8 @@ enum Overlay {
 
     /// 窄窗格里发弹幕的弹层
     Composer {
-        /// 发弹幕按钮所在的窗格
-        pane: PaneId,
+        /// 发弹幕按钮所在的直播
+        live_id: LiveId,
 
         /// 发给哪个直播间, 真实房间号
         room_id: u64,
@@ -240,8 +240,8 @@ enum Overlay {
 
     /// 切换发弹幕账号的弹层
     Senders {
-        /// 头像所在的窗格
-        pane: PaneId,
+        /// 头像所在的直播
+        live_id: LiveId,
 
         /// 给哪个直播间选, 真实房间号
         room_id: u64,
@@ -252,8 +252,8 @@ enum Overlay {
 
     /// 选表情的弹层
     Emoticons {
-        /// 表情按钮所在的窗格
-        pane: PaneId,
+        /// 表情按钮所在的直播
+        live_id: LiveId,
 
         /// 发给哪个直播间, 真实房间号
         room_id: u64,
@@ -347,7 +347,7 @@ impl MainWindow {
         }
 
         if let Some(services) = &self.services {
-            for live in self.panes.contents_mut() {
+            for live in lives_mut(&mut self.panes, &mut self.popouts) {
                 has_changed |= live.poll_player(services);
             }
         }
@@ -378,7 +378,6 @@ impl MainWindow {
             has_changed = true;
         }
 
-        self.close_orphan_popouts();
         self.save_periodically(seconds, tx);
 
         has_changed
@@ -429,12 +428,12 @@ impl MainWindow {
     /// 把消息交给对应的直播, 并记住直播间信息
     fn receive_live(&mut self, id: LiveId, message: LiveMessage) {
         // 已经移出的直播可能还有消息在路上
-        let Some(pane) = self.panes.find(|live| live.id == id) else {
+        let Some(room_id) = self.live(id).map(|live| live.room_id) else {
             return;
         };
         // 开播, 下播和改标题记到列表上, 直播间页和搜索不用等下次查询
-        if let (LiveMessage::Event(event), Some(live)) = (&message, self.panes.get(pane)) {
-            self.library.apply_event(live.room_id, event);
+        if let LiveMessage::Event(event) = &message {
+            self.library.apply_event(room_id, event);
         }
 
         // 图片在后台下载, 收到消息时就开始, 显示时多半已经好了
@@ -455,7 +454,7 @@ impl MainWindow {
             }
             _ => {}
         }
-        self.with_live(pane, |live, services| live.receive(message, services));
+        self.with_live(id, |live, services| live.receive(message, services));
     }
 
     /// 更新添加过的直播间, 并下载新的头像
@@ -510,10 +509,10 @@ impl MainWindow {
         match event.key {
             // 鼠标在哪个窗格上就给哪个直播间发
             Key::Enter if self.overlay.is_none() && self.page == Page::Panes => {
-                let Some(pane) = self.hovered else {
+                let Some(live_id) = self.hovered else {
                     return false;
                 };
-                self.focus_composer(pane, tx);
+                self.focus_composer(live_id, tx);
                 true
             }
             Key::Command('k') => {
@@ -582,7 +581,7 @@ impl MainWindow {
     /// 已经在播放时不重复打开, 只提示
     fn play(&mut self, room_id: u64, purpose: Purpose, tx: &mut Tx) {
         let room_id = self.library.find(room_id).map_or(room_id, |room| room.id);
-        if self.panes.find(|live| live.is_room(room_id)).is_some() {
+        if self.lives().any(|live| live.is_room(room_id)) {
             self.panes.leave_solo();
             self.show_notice("这个直播间已经在播放", tx);
             return;
@@ -644,11 +643,36 @@ impl MainWindow {
     }
 
     /// 对窗格里的直播执行操作, 空窗格忽略
-    fn with_live(&mut self, pane: PaneId, action: impl FnOnce(&mut Live, &Services)) {
-        if let (Some(live), Some(services)) = (self.panes.get_mut(pane), &self.services) {
+    fn with_live(&mut self, id: LiveId, action: impl FnOnce(&mut Live, &Services)) {
+        let live = lives_mut(&mut self.panes, &mut self.popouts).find(|live| live.id == id);
+        if let (Some(live), Some(services)) = (live, &self.services) {
             action(live, services);
         }
     }
+
+    /// 按标识找直播, 窗格和独立窗口里的都算
+    fn live(&self, id: LiveId) -> Option<&Live> {
+        self.lives().find(|live| live.id == id)
+    }
+
+    /// 所有正在播放的直播, 窗格和独立窗口里的都算
+    fn lives(&self) -> impl Iterator<Item = &Live> {
+        let in_panes = self.panes.contents().map(|(_, live)| live);
+
+        in_panes.chain(self.popouts.iter().map(|popout| &popout.live))
+    }
+}
+
+/// 所有正在播放的直播, 可以修改
+///
+/// 只借用这两个字段, 调用的地方还能同时读别的字段
+fn lives_mut<'a>(
+    panes: &'a mut Panes<Live>,
+    popouts: &'a mut [Popout],
+) -> impl Iterator<Item = &'a mut Live> {
+    let in_popouts = popouts.iter_mut().map(|popout| &mut popout.live);
+
+    panes.contents_mut().chain(in_popouts)
 }
 
 /// 生成整个窗口, 后面的盖在前面的上面
@@ -697,16 +721,16 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
 ///
 /// `popout` 是要生成的独立窗口里的直播, 主窗口为空; 窗格的弹层只出现在窗格所在的窗口
 fn overlay_view(window: &MainWindow, popout: Option<LiveId>) -> Vec<El> {
-    let pane = match window.overlay {
+    let live_id = match window.overlay {
         Some(
-            Overlay::PaneMenu { pane, .. }
-            | Overlay::Composer { pane, .. }
-            | Overlay::Senders { pane, .. }
-            | Overlay::Emoticons { pane, .. },
-        ) => Some(pane),
+            Overlay::Composer { live_id, .. }
+            | Overlay::Senders { live_id, .. }
+            | Overlay::Emoticons { live_id, .. },
+        ) => Some(live_id),
         _ => None,
     };
-    if pane.and_then(|pane| window.popout_of(pane)) != popout {
+    let owner = live_id.filter(|live_id| window.is_popped(*live_id));
+    if owner != popout {
         return Vec::new();
     }
 
@@ -720,19 +744,19 @@ fn overlay_view(window: &MainWindow, popout: Option<LiveId>) -> Vec<El> {
             .flatten()
             .collect(),
         Some(Overlay::PaneMenu { pane, x, y }) => menus::pane_menu(window, pane, x, y),
-        Some(Overlay::Composer { pane, room_id }) => {
-            vec![composer::popover_view(window, pane, room_id)]
+        Some(Overlay::Composer { live_id, room_id }) => {
+            vec![composer::popover_view(window, live_id, room_id)]
         }
         Some(Overlay::Emoticons {
-            pane,
+            live_id,
             room_id,
             is_from_popover,
-        }) => vec![emoticons::view(window, pane, room_id, is_from_popover)],
+        }) => vec![emoticons::view(window, live_id, room_id, is_from_popover)],
         Some(Overlay::Senders {
-            pane,
+            live_id,
             room_id,
             is_from_popover,
-        }) => vec![senders::view(window, pane, room_id, is_from_popover)],
+        }) => vec![senders::view(window, live_id, room_id, is_from_popover)],
         Some(Overlay::Layouts { at }) => layouts::layouts(window, at),
     }
 }

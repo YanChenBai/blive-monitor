@@ -1,6 +1,5 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use blm_layout::PaneId;
 use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
 use rune::text::measure;
 use rune::{El, Tx, row, spacer};
@@ -8,7 +7,7 @@ use rune::{El, Tx, row, spacer};
 use self::fit::{Optional, Sizes};
 use super::flyout::{self, Kind};
 use super::{MainWindow, Overlay, composer, pane};
-use crate::live::{Live, Playback};
+use crate::live::{Live, LiveId, Playback};
 
 mod fit;
 
@@ -88,12 +87,12 @@ impl AutoHide {
 /// 左边是播放控制, 中间是发弹幕的输入框, 右边是声音, 弹幕和清晰度
 ///
 /// `width` 是窗格的宽度
-pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -> El {
+pub(super) fn view(window: &MainWindow, live_id: LiveId, live: &Live, width: f32) -> El {
     let time = live
         .started_at
         .filter(|_| width >= TIME_MIN_WIDTH)
         .map(|started_at| format_elapsed(elapsed_since(started_at)));
-    let quality = quality_button(pane, live);
+    let quality = quality_button(live_id, live);
     let sizes = Sizes {
         time: time.as_deref().map(time_width),
         quality: quality
@@ -116,29 +115,29 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         fit::kept(width, &sizes)
     };
     let has = |part: Optional| kept.contains(&part);
-    let compose = composer::compose_button(pane, live, is_inline);
+    let compose = composer::compose_button(live_id, live, is_inline);
 
-    let playback = [Some(pause_button(pane, live))]
+    let playback = [Some(pause_button(live_id, live))]
         .into_iter()
         .chain([
-            has(Optional::Refresh).then(|| refresh_button(pane)),
+            has(Optional::Refresh).then(|| refresh_button(live_id)),
             time.filter(|_| has(Optional::Time))
                 .map(|time| time_view(&time)),
         ])
         .flatten();
     let settings = [
         compose,
-        has(Optional::Volume).then(|| volume_button(pane, live)),
-        has(Optional::Danmaku).then(|| danmaku_button(pane, live)),
+        has(Optional::Volume).then(|| volume_button(live_id, live)),
+        has(Optional::Danmaku).then(|| danmaku_button(live_id, live)),
         quality.filter(|_| has(Optional::Quality)),
     ]
     .into_iter()
     .flatten();
 
-    let input = composer::view(window, pane, live, is_inline);
+    let input = composer::view(window, live_id, live, is_inline);
     // 正在输入, 或者开着输入框旁边的弹层时一直显示, 鼠标移开也不消失;
     // 点表情按钮时焦点离开了输入框, 只看焦点控件会跟着隐藏
-    let is_typing = window.composer.is_focused_in(pane) || has_composer_popover(window, pane);
+    let is_typing = window.composer.is_focused_in(live_id) || has_composer_popover(window, live_id);
     let shown = if window.auto_hide.is_hidden { 0.0 } else { 1.0 };
     let on_controls = |window: &mut MainWindow, is_inside, _: &mut Tx| {
         window.auto_hide.is_on_controls = is_inside;
@@ -154,49 +153,49 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .group_opacity(if is_typing { 1.0 } else { 0.0 }, shown)
         .hover_motion(theme::ENTER, theme::EXIT)
         .opacity_motion(theme::ENTER)
-        .child(capsule(key(pane, "playback"), playback).on_hover_change(on_controls))
+        .child(capsule(key(live_id, "playback"), playback).on_hover_change(on_controls))
         .child(spacer())
         .children(input.map(|input| input.on_hover_change(on_controls)))
         .child(spacer())
-        .child(capsule(settings_key(pane), settings).on_hover_change(on_controls))
+        .child(capsule(settings_key(live_id), settings).on_hover_change(on_controls))
 }
 
 /// 窗格里是否开着输入, 表情或切换账号的弹层
-fn has_composer_popover(window: &MainWindow, pane: PaneId) -> bool {
+fn has_composer_popover(window: &MainWindow, live_id: LiveId) -> bool {
     matches!(
         window.overlay,
         Some(
-            Overlay::Composer { pane: open, .. }
-                | Overlay::Emoticons { pane: open, .. }
-                | Overlay::Senders { pane: open, .. }
-        ) if open == pane
+            Overlay::Composer { live_id: open, .. }
+                | Overlay::Emoticons { live_id: open, .. }
+                | Overlay::Senders { live_id: open, .. }
+        ) if open == live_id
     )
 }
 
 /// 暂停或继续
-fn pause_button(pane: PaneId, live: &Live) -> El {
+fn pause_button(live_id: LiveId, live: &Live) -> El {
     let (glyph, label) = if live.playback == Playback::Paused {
         (&icons::PLAY, "继续")
     } else {
         (&icons::PAUSE, "暂停")
     };
 
-    icon_button(key(pane, "pause"), glyph, label).on_press(move |window: &mut MainWindow| {
-        window.with_live(pane, Live::toggle_paused);
+    icon_button(key(live_id, "pause"), glyph, label).on_press(move |window: &mut MainWindow| {
+        window.with_live(live_id, Live::toggle_paused);
     })
 }
 
 /// 重新连接, 跳到最新画面
-fn refresh_button(pane: PaneId) -> El {
-    icon_button(key(pane, "refresh"), &icons::REFRESH, "刷新").on_press(
+fn refresh_button(live_id: LiveId) -> El {
+    icon_button(key(live_id, "refresh"), &icons::REFRESH, "刷新").on_press(
         move |window: &mut MainWindow| {
-            window.with_live(pane, Live::refresh);
+            window.with_live(live_id, Live::refresh);
         },
     )
 }
 
 /// 点击静音, 滚轮调音量, 悬停显示滑条
-fn volume_button(pane: PaneId, live: &Live) -> El {
+fn volume_button(live_id: LiveId, live: &Live) -> El {
     let (glyph, label) = if live.volume() == 0 {
         (&icons::VOLUME_OFF, "取消静音")
     } else {
@@ -204,22 +203,22 @@ fn volume_button(pane: PaneId, live: &Live) -> El {
     };
     let button = icon_button("", glyph, label)
         .on_press(move |window: &mut MainWindow| {
-            window.with_live(pane, |live, _| live.toggle_muted());
+            window.with_live(live_id, |live, _| live.toggle_muted());
         })
         .on_wheel(move |window: &mut MainWindow, event, _| {
             if !event.momentum && event.dy != 0.0 {
-                window.with_live(pane, |live, _| {
+                window.with_live(live_id, |live, _| {
                     live.change_volume(event.dy.signum() * VOLUME_STEP);
                 });
             }
             true
         });
 
-    flyout::anchor(button, pane, Kind::Volume)
+    flyout::anchor(button, live_id, Kind::Volume)
 }
 
 /// 点击开关弹幕, 悬停显示设置
-fn danmaku_button(pane: PaneId, live: &Live) -> El {
+fn danmaku_button(live_id: LiveId, live: &Live) -> El {
     let is_visible = live.danmaku.settings().is_visible;
     let label = if is_visible {
         "关闭弹幕"
@@ -229,16 +228,16 @@ fn danmaku_button(pane: PaneId, live: &Live) -> El {
     let button = icon_button("", &icons::DANMAKU, label)
         .opacity(if is_visible { 1.0 } else { 0.5 })
         .on_press(move |window: &mut MainWindow| {
-            flyout::change_danmaku(window, pane, |settings| {
+            flyout::change_danmaku(window, live_id, |settings| {
                 settings.is_visible = !settings.is_visible;
             });
         });
 
-    flyout::anchor(button, pane, Kind::Danmaku)
+    flyout::anchor(button, live_id, Kind::Danmaku)
 }
 
 /// 还没有拿到清晰度列表时不显示
-fn quality_button(pane: PaneId, live: &Live) -> Option<El> {
+fn quality_button(live_id: LiveId, live: &Live) -> Option<El> {
     if live.quality_options().is_empty() {
         return None;
     }
@@ -246,17 +245,17 @@ fn quality_button(pane: PaneId, live: &Live) -> Option<El> {
     let name = live.quality_name();
     let button = capsule_button("", name).label(format!("清晰度：{name}"));
 
-    Some(flyout::anchor(button, pane, Kind::Quality))
+    Some(flyout::anchor(button, live_id, Kind::Quality))
 }
 
 /// 右边设置胶囊的标识, 窄窗格的输入框和它右边对齐
-pub(super) fn settings_key(pane: PaneId) -> String {
-    key(pane, "settings")
+pub(super) fn settings_key(live_id: LiveId) -> String {
+    key(live_id, "settings")
 }
 
 /// 按钮的标识, 同一个窗格内不重复
-fn key(pane: PaneId, name: &str) -> String {
-    format!("{}/{name}", pane::hover_group(pane))
+fn key(live_id: LiveId, name: &str) -> String {
+    format!("{}/{name}", pane::hover_group(live_id))
 }
 
 /// 从开播到现在的时间

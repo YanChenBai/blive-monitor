@@ -1,11 +1,11 @@
 use blm_layout::PaneId;
-use blm_ui::{capsule_button, icons, theme};
+use blm_ui::{icons, theme};
 use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
 use super::rearrange::Gesture;
 use super::search::Purpose;
 use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rearrange};
-use crate::live::{Live, Playback};
+use crate::live::{Live, LiveId, Playback};
 
 /// 主播头像的大小
 const AVATAR: f32 = 24.0;
@@ -53,7 +53,6 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Optio
 
     let is_dragged = matches!(window.gesture, Some(Gesture::Move { source, .. }) if source == pane);
     let content = match window.panes.get(pane) {
-        Some(live) if window.is_popped(live.id) => popped_view(live),
         Some(live) => live_view(window, pane, live, frame, size.0),
         None => empty_view(pane),
     };
@@ -124,30 +123,6 @@ fn empty_view(pane: PaneId) -> El {
         .child(icon(&icons::PLUS, EMPTY_ICON).color(theme::FAINT))
 }
 
-/// 直播在独立窗口里播放, 窗格留着位置, 关掉独立窗口后放回来
-fn popped_view(live: &Live) -> El {
-    let id = live.id;
-    let name = live.room.as_ref().map_or("直播", |room| room.name.as_str());
-
-    col()
-        .key(format!("popped/{}", id.0))
-        .center()
-        .gap(12.0)
-        .fill(theme::BACKGROUND)
-        .child(icon(&icons::EXTERNAL, EMPTY_ICON).color(theme::FAINT))
-        .child(
-            text(format!("{name} 在独立窗口中播放"))
-                .font(theme::TEXT)
-                .color(theme::MUTED)
-                .truncate()
-                .px(16.0),
-        )
-        .child(
-            capsule_button(format!("popped/{}/back", id.0), "放回窗格")
-                .on_press(move |window: &mut MainWindow| window.bring_back(id)),
-        )
-}
-
 /// 有直播的窗格, 包括画面上的所有控件
 fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_width: f32) -> El {
     let reserved = if window.is_near_top {
@@ -159,7 +134,7 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_
         (0.0, 0.0)
     };
 
-    live_layers(window, pane, live, frame.width, reserved)
+    live_layers(window, live, frame.width, reserved)
         .on_double_press(move |window: &mut MainWindow| window.panes.toggle_solo(pane))
         .on_drag(move |window: &mut MainWindow, drag, tx| {
             rearrange::handle_drag(window, pane, drag, tx);
@@ -171,11 +146,11 @@ fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_
 /// `width` 是所在区域的宽度; `reserved` 是名字左右两边给顶部胶囊让出的宽度
 pub(super) fn live_layers(
     window: &MainWindow,
-    pane: PaneId,
     live: &Live,
     width: f32,
     reserved: (f32, f32),
 ) -> El {
+    let live_id = live.id;
     let picture = live.surface().map(|surface| {
         el().key("picture")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -188,18 +163,18 @@ pub(super) fn live_layers(
 
     el().key(format!("live/{}", live.id.0))
         .fill(Color::BLACK)
-        .hover_group_shared(hover_group(pane))
+        .hover_group_shared(hover_group(live_id))
         .on_hover_change(move |window: &mut MainWindow, is_inside, tx| {
             if is_inside {
-                window.hovered = Some(pane);
+                window.hovered = Some(live_id);
                 tx.request_poll();
-            } else if window.hovered == Some(pane) {
+            } else if window.hovered == Some(live_id) {
                 window.hovered = None;
             }
         })
         .on_layout_tx(move |window: &mut MainWindow, [_, _, width, height], tx| {
             let scale = tx.scale();
-            window.with_live(pane, |live, services| {
+            window.with_live(live_id, |live, services| {
                 live.danmaku.resize(width, height);
                 live.resize(pixels(width, scale), pixels(height, scale), services);
             });
@@ -208,12 +183,12 @@ pub(super) fn live_layers(
         .child(danmaku)
         .child(info_view(window, live, reserved))
         .children(status_view(&live.playback))
-        .child(controls::view(window, pane, live, width))
+        .child(controls::view(window, live_id, live, width))
 }
 
-/// 窗格和它弹出的面板共用一个悬停状态, 鼠标移到面板上时控件不消失
-pub(super) fn hover_group(pane: PaneId) -> String {
-    format!("pane/{pane:?}")
+/// 直播的画面和它弹出的面板共用一个悬停状态, 鼠标移到面板上时控件不消失
+pub(super) fn hover_group(live: LiveId) -> String {
+    format!("live/{}/hover", live.0)
 }
 
 /// 左上角的换页胶囊盖住窗格顶部多宽, 从窗格左边缘算到胶囊右边缘
