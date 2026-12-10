@@ -1,7 +1,10 @@
 use blm_api::Room;
 use blm_layout::PaneId;
 use blm_search::{Target, parse_target};
-use blm_ui::{avatar, list_item, live_indicator, modal_surface_from, selected, text_field, theme};
+use blm_ui::{
+    avatar, list_item, live_indicator, modal_surface_from, modal_surface_width, selected,
+    text_field, theme,
+};
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 
 use super::MainWindow;
@@ -188,8 +191,9 @@ pub(super) fn view(window: &MainWindow) -> [El; 2] {
             .children(rows)
     };
 
+    // 窗口很窄时跟着变窄, 不超出窗口
     let content = col()
-        .w(WIDTH)
+        .w(WIDTH.min(modal_surface_width(window.size.0)))
         .padding(PADDING)
         .gap(8.0)
         .child(input)
@@ -277,9 +281,10 @@ fn hint_view(purpose: Purpose) -> El {
         .px(10.0)
         .pt(4.0)
         .gap(14.0)
-        .child(hint(destination))
+        // 窗口窄时说明文字先省略, 按键提示保持完整
+        .child(hint(destination).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(hint("↑↓ 选择"))
-        .child(hint("Enter 播放"))
-        .child(hint("Esc 关闭"))
+        .child(hint("↑↓ 选择").nowrap())
+        .child(hint("Enter 播放").nowrap())
+        .child(hint("Esc 关闭").nowrap())
 }

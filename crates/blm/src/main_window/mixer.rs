@@ -1,5 +1,5 @@
 use blm_layout::PaneId;
-use blm_ui::{Origin, Slider, icon_button, icons, modal_from, theme};
+use blm_ui::{Origin, Slider, icon_button, icons, modal_content_width, modal_from, theme};
 use rune::{El, col, el, icon, row, text};
 
 use super::flyout::rounded;
@@ -52,8 +52,10 @@ pub(super) fn view(window: &MainWindow) -> [El; 2] {
         .child(row().children(lives));
     let separator = (!window.panes.is_empty()).then(|| el().w(1.0).fill(theme::HOVER_FILL));
 
+    // 直播多时比窗口宽, 限制在窗口里, 多出来的直播横向滚动
     let content = row()
         .min_w(0.0)
+        .max_w(modal_content_width(window.size.0))
         .gap(8.0)
         .items_stretch()
         .child(master_strip(window.master))

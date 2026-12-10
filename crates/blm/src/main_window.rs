@@ -40,6 +40,9 @@ use crate::saved::{self, Loaded, Saved, SavedWindow, Saver};
 /// 第一次打开时的窗口大小
 const INITIAL_SIZE: (f32, f32) = (1280.0, 720.0);
 
+/// 窗口最小的大小: 标题栏的按钮放得下一行, 窄窗格的输入框和各个弹层也放得下
+const MIN_SIZE: (f32, f32) = (480.0, 360.0);
+
 /// 窗口顶部这么高的区域相当于标题栏
 const TITLEBAR_HEIGHT: f32 = 32.0;
 
@@ -69,6 +72,7 @@ pub(crate) fn run() {
         setup: Some(MainWindow::set_up),
         poll: Some(MainWindow::poll),
         on_key: Some(MainWindow::handle_key),
+        min_size: Some(MIN_SIZE),
         ..AppSpec::new("Blive Monitor", INITIAL_SIZE, MainWindow::new, view)
     };
 
