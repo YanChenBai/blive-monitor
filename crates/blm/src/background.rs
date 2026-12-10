@@ -39,6 +39,9 @@ pub(crate) enum Message {
 
     /// 真实房间号和当前账号在那里能用的表情
     Emoticons(u64, Result<Vec<EmoticonPackage>, ApiError>),
+
+    /// 本地存着的表情列表, 先拿来显示, 之后还会收到 [`Message::Emoticons`]
+    CachedEmoticons(u64, Vec<EmoticonPackage>),
 }
 
 /// 各个直播共用的接口和后台任务

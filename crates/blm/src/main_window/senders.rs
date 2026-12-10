@@ -73,7 +73,7 @@ impl MainWindow {
     }
 
     /// 直播间选过的, 并且还能用的非默认账号
-    fn chosen_sender(&self, room_id: u64) -> Option<AccountId> {
+    pub(super) fn chosen_sender(&self, room_id: u64) -> Option<AccountId> {
         let id = self.lives().find(|live| live.is_room(room_id))?.sender?;
         let is_usable = self.accounts.account(id).is_some() && !self.accounts.needs_login(id);
 

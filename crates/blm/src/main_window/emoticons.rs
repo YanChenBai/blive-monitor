@@ -1,13 +1,19 @@
 //! 选表情的弹层: 上面是表情包的标签, 下面是选中表情包里的表情
 
 use blm_api::{ApiError, Emoticon, EmoticonPackage, Message as Danmaku};
+use blm_store::FileCache;
 use blm_ui::{disabled, popover, pressable, selected, theme};
 use rune::{Align, El, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
 
 use super::composer;
 use super::{MainWindow, Overlay, pane};
+use crate::accounts::AccountId;
 use crate::background::Message;
 use crate::live::LiveId;
+use crate::saved;
+
+/// 存表情列表的目录, 在数据目录里
+const CACHE_DIRECTORY: &str = "cache/emoticons";
 
 /// 弹层内容的宽度, 格子的大小按列数分
 const WIDTH: f32 = 336.0;
@@ -56,12 +62,43 @@ impl MainWindow {
             is_from_popover,
         });
 
-        if let Some(packages) = self.composer.emoticons.get(&room_id) {
-            let urls = image_urls(packages);
-            urls.iter().for_each(|url| self.request_image(url));
+        if self.composer.emoticons.contains_key(&room_id) {
+            self.request_visible_images(room_id);
             return;
         }
         self.request_emoticons(room_id);
+    }
+
+    /// 换到另一个表情包, 这时才下载它的图片
+    fn select_emoticon_package(&mut self, index: usize) {
+        self.composer.emoticon_tab = Some(index);
+        if let Some(Overlay::Emoticons { room_id, .. }) = self.overlay {
+            self.request_visible_images(room_id);
+        }
+    }
+
+    /// 下载表情包的封面和正在看的表情包里的图片, 其他表情包切过去时再下载
+    fn request_visible_images(&mut self, room_id: u64) {
+        let Some(packages) = self.composer.emoticons.get(&room_id) else {
+            return;
+        };
+
+        let urls = visible_image_urls(packages, self.composer.emoticon_tab);
+        urls.iter().for_each(|url| self.request_image(url));
+    }
+
+    /// 本地存着的表情列表, 还没有拿到最新的时先显示它
+    pub(super) fn receive_cached_emoticons(
+        &mut self,
+        room_id: u64,
+        packages: Vec<EmoticonPackage>,
+    ) {
+        if self.composer.emoticons.contains_key(&room_id) {
+            return;
+        }
+
+        self.composer.emoticons.insert(room_id, packages);
+        self.request_visible_images(room_id);
     }
 
     /// 处理表情的查询结果, 并开始下载图片
@@ -75,6 +112,11 @@ impl MainWindow {
 
         let packages = match result {
             Ok(packages) => packages,
+            // 已经显示着本地存的列表, 照常用它
+            Err(error) if self.composer.emoticons.contains_key(&room_id) => {
+                tracing::warn!("更新表情失败：{error}");
+                return;
+            }
             Err(error) => {
                 if matches!(self.overlay, Some(Overlay::Emoticons { room_id: open, .. }) if open == room_id)
                 {
@@ -85,9 +127,8 @@ impl MainWindow {
             }
         };
 
-        let urls = image_urls(&packages);
-        urls.iter().for_each(|url| self.request_image(url));
         self.composer.emoticons.insert(room_id, packages);
+        self.request_visible_images(room_id);
     }
 
     /// 选了一个表情
@@ -122,27 +163,103 @@ impl MainWindow {
             return;
         };
 
+        // 能用的表情跟着账号变, 按直播间和发弹幕的账号分开存
+        let account = self
+            .chosen_sender(room_id)
+            .or_else(|| self.accounts.default_account().map(|account| account.id));
+        let name = cache_name(room_id, account);
+        let files = emoticon_cache();
+
         let outbox = services.background.outbox();
         let task = services.background.spawn(async move {
+            if let Some(packages) = read_cache(files.clone(), name.clone()).await {
+                outbox.send(Message::CachedEmoticons(room_id, packages));
+            }
+
             let result = client.emoticons(room_id).await;
+            if let (Ok(packages), Some(files)) = (&result, files) {
+                write_cache(files, name, packages).await;
+            }
             outbox.send(Message::Emoticons(room_id, result));
         });
         self.composer.emoticon_requests.insert(room_id, task);
     }
 }
 
-/// 所有表情和表情包封面的图片地址
-fn image_urls(packages: &[EmoticonPackage]) -> Vec<String> {
+/// 表情包封面, 以及正在看的表情包里表情的图片地址
+fn visible_image_urls(packages: &[EmoticonPackage], selected: Option<usize>) -> Vec<String> {
     let covers = packages
         .iter()
         .map(|package| &package.cover_url)
         .filter(|url| !url.is_empty());
-    let emoticons = packages
-        .iter()
-        .flat_map(|package| &package.emoticons)
+    let current = current_package(packages, selected).and_then(|index| packages.get(index));
+    let emoticons = current
+        .into_iter()
+        .flat_map(|package| package.recently_used.iter().chain(&package.emoticons))
         .map(|emoticon| &emoticon.image_url);
 
     covers.chain(emoticons).cloned().collect()
+}
+
+/// 存表情列表的地方, 找不到数据目录时不存
+fn emoticon_cache() -> Option<FileCache> {
+    match saved::data_directory() {
+        Ok(directory) => Some(FileCache::new(&directory.join(CACHE_DIRECTORY))),
+        Err(error) => {
+            tracing::warn!("表情列表不保存到磁盘：{error:#}");
+            None
+        }
+    }
+}
+
+/// 表情列表在缓存里的名字, 用本机的账号编号, 不含 B 站的用户 ID
+fn cache_name(room_id: u64, account: Option<AccountId>) -> String {
+    match account {
+        Some(account) => format!("{room_id}#{}", account.0),
+        None => format!("{room_id}#guest"),
+    }
+}
+
+/// 读出存着的表情列表, 没有或者读不出来时为空
+async fn read_cache(files: Option<FileCache>, name: String) -> Option<Vec<EmoticonPackage>> {
+    let files = files?;
+    let bytes = match tokio::task::spawn_blocking(move || files.read(&name)).await {
+        Ok(Ok(bytes)) => bytes?,
+        Ok(Err(error)) => {
+            tracing::warn!("读取表情缓存失败：{error}");
+            return None;
+        }
+        Err(error) => {
+            tracing::warn!("读取表情缓存的线程出错：{error}");
+            return None;
+        }
+    };
+
+    // 格式变了或者文件坏了就当作没有, 拿到新的会覆盖它
+    match serde_json::from_slice(&bytes) {
+        Ok(packages) => Some(packages),
+        Err(error) => {
+            tracing::warn!("解析表情缓存失败：{error}");
+            None
+        }
+    }
+}
+
+/// 存下最新的表情列表, 失败只影响下次打开的速度
+async fn write_cache(files: FileCache, name: String, packages: &[EmoticonPackage]) {
+    let bytes = match serde_json::to_vec(packages) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            tracing::warn!("保存表情缓存失败：{error}");
+            return;
+        }
+    };
+
+    match tokio::task::spawn_blocking(move || files.write(&name, &bytes)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!("保存表情缓存失败：{error}"),
+        Err(error) => tracing::warn!("保存表情缓存的线程出错：{error}"),
+    }
 }
 
 /// 表情弹层, 挂在输入框的表情按钮上面
@@ -267,7 +384,7 @@ fn tab(window: &MainWindow, index: usize, package: &EmoticonPackage, is_current:
         .radius(TAB_HEIGHT / 2.0)
         .hover_fill(theme::HOVER_FILL)
         .help(package.name.as_str())
-        .on_press(move |window: &mut MainWindow| window.composer.emoticon_tab = Some(index))
+        .on_press(move |window: &mut MainWindow| window.select_emoticon_package(index))
         .child(face);
 
     selected(button, is_current)
@@ -423,6 +540,36 @@ mod tests {
             }],
             ..package(1)
         }
+    }
+
+    /// 两个表情包, 每个有一张图片, 地址是 `a` 和 `b`
+    fn two_packages() -> Vec<EmoticonPackage> {
+        ["a", "b"]
+            .into_iter()
+            .map(|url| {
+                let mut package = package_with("official_1");
+                package.emoticons[0].image_url = url.to_owned();
+                package
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_shown_package_images_are_requested() {
+        let urls = visible_image_urls(&two_packages(), Some(1));
+        assert_eq!(urls, ["b"]);
+    }
+
+    #[test]
+    fn first_package_images_are_requested_before_choosing() {
+        let urls = visible_image_urls(&two_packages(), None);
+        assert_eq!(urls, ["a"]);
+    }
+
+    #[test]
+    fn cache_is_kept_per_account() {
+        let first = cache_name(1, Some(AccountId(1)));
+        assert_ne!(first, cache_name(1, Some(AccountId(2))));
     }
 
     #[test]

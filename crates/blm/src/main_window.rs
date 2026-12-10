@@ -428,6 +428,9 @@ impl MainWindow {
                 Message::Emoticons(room_id, result) => {
                     self.receive_emoticons(room_id, result, tx);
                 }
+                Message::CachedEmoticons(room_id, packages) => {
+                    self.receive_cached_emoticons(room_id, packages);
+                }
             }
         }
 

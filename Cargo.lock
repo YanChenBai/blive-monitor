@@ -553,6 +553,7 @@ dependencies = [
  "blm-ui",
  "rune",
  "serde",
+ "serde_json",
  "tao",
  "tokio",
  "tracing",
