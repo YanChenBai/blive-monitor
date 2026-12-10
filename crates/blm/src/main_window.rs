@@ -301,7 +301,12 @@ impl MainWindow {
         self.pictures = Some(Pictures::new(waker.clone()));
 
         match Services::new(waker, self.accounts.default_credential()) {
-            Ok(services) => self.services = Some(services),
+            Ok(services) => {
+                if let Some(pictures) = &mut self.pictures {
+                    pictures.prune(&services);
+                }
+                self.services = Some(services);
+            }
             Err(error) => {
                 tracing::error!("启动失败：{error:#}");
                 self.notice = Some(Notice {

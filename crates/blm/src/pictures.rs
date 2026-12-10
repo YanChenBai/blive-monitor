@@ -1,9 +1,20 @@
-use std::collections::HashMap;
+//! 头像, 表情等小图片: 下载, 存到磁盘, 解码
 
-use blm_api::ApiError;
+use std::collections::HashMap;
+use std::time::Duration;
+
+use blm_api::{ApiError, Client};
+use blm_store::FileCache;
 use rune::{Image, ImageCache, Pixels, Waker};
 
 use crate::background::{Message, Services, Task};
+use crate::saved;
+
+/// 缓存目录在用户数据目录里的位置
+const CACHE_DIRECTORY: &str = "cache/pictures";
+
+/// 超过这么久没用过的缓存在启动时删掉
+const CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// 头像的像素边长
 ///
@@ -32,6 +43,12 @@ pub(crate) struct Pictures {
 
     /// 以图片地址为键
     pictures: HashMap<String, Picture>,
+
+    /// 下载过的图片存在磁盘上, 下次启动不用重新下载; 找不到数据目录时为空
+    files: Option<FileCache>,
+
+    /// 正在清理过期的缓存, 丢弃时停止
+    pruning: Option<Task>,
 }
 
 /// 一张头像的进度
@@ -52,10 +69,37 @@ enum Picture {
 impl Pictures {
     /// 创建空的缓存, 解码完成时调用 `waker`
     pub(crate) fn new(waker: Waker) -> Self {
+        let files = match saved::data_directory() {
+            Ok(directory) => Some(FileCache::new(&directory.join(CACHE_DIRECTORY))),
+            Err(error) => {
+                tracing::warn!("图片不保存到磁盘：{error:#}");
+                None
+            }
+        };
+
         Self {
             cache: ImageCache::new(waker),
             pictures: HashMap::new(),
+            files,
+            pruning: None,
         }
+    }
+
+    /// 在后台删掉太久没用过的图片缓存
+    pub(crate) fn prune(&mut self, services: &Services) {
+        let Some(files) = self.files.clone() else {
+            return;
+        };
+
+        let task = services.background.spawn(async move {
+            let result = tokio::task::spawn_blocking(move || files.prune(CACHE_MAX_AGE)).await;
+            match result {
+                Ok(Ok(removed)) => tracing::debug!("删掉 {removed} 张过期的图片缓存"),
+                Ok(Err(error)) => tracing::warn!("清理图片缓存失败：{error}"),
+                Err(error) => tracing::warn!("清理图片缓存的线程出错：{error}"),
+            }
+        });
+        self.pruning = Some(task);
     }
 
     /// 还没有下载过时开始下载
@@ -65,13 +109,11 @@ impl Pictures {
         }
 
         let client = services.client.clone();
+        let files = self.files.clone();
         let outbox = services.background.outbox();
         let address = url.to_owned();
         let task = services.background.spawn(async move {
-            let result = match shape {
-                Shape::Square => client.picture(&address, AVATAR_PIXELS, AVATAR_PIXELS).await,
-                Shape::KeepRatio => client.picture_by_height(&address, IMAGE_PIXELS).await,
-            };
+            let result = load(&client, files, &address, shape).await;
             outbox.send(Message::Picture(address, result));
         });
         self.pictures
@@ -122,4 +164,46 @@ impl Pictures {
             _ => None,
         }
     }
+}
+
+/// 先找磁盘缓存, 没有时下载并存起来
+async fn load(
+    client: &Client,
+    files: Option<FileCache>,
+    url: &str,
+    shape: Shape,
+) -> Result<Vec<u8>, ApiError> {
+    // 同一个地址按不同形状缩小出来的图片不一样, 分开存
+    let name = match shape {
+        Shape::Square => format!("{url}#square{AVATAR_PIXELS}"),
+        Shape::KeepRatio => format!("{url}#height{IMAGE_PIXELS}"),
+    };
+
+    if let Some(files) = files.clone() {
+        let name = name.clone();
+        match tokio::task::spawn_blocking(move || files.read(&name)).await {
+            Ok(Ok(Some(bytes))) => return Ok(bytes),
+            Ok(Ok(None)) => {}
+            // 缓存坏了就当作没有, 重新下载会覆盖它
+            Ok(Err(error)) => tracing::warn!("读取图片缓存失败：{error}"),
+            Err(error) => tracing::warn!("读取图片缓存的线程出错：{error}"),
+        }
+    }
+
+    let bytes = match shape {
+        Shape::Square => client.picture(url, AVATAR_PIXELS, AVATAR_PIXELS).await?,
+        Shape::KeepRatio => client.picture_by_height(url, IMAGE_PIXELS).await?,
+    };
+
+    if let Some(files) = files {
+        let copy = bytes.clone();
+        // 存不下只是下次要重新下载, 不影响这次显示, 所以不等它写完
+        tokio::task::spawn_blocking(move || {
+            if let Err(error) = files.write(&name, &copy) {
+                tracing::warn!("保存图片缓存失败：{error}");
+            }
+        });
+    }
+
+    Ok(bytes)
 }
