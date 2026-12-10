@@ -135,9 +135,6 @@ pub(super) fn view(window: &MainWindow, live_id: LiveId, live: &Live, width: f32
     .flatten();
 
     let input = composer::view(window, live_id, live, is_inline);
-    // 正在输入, 或者开着输入框旁边的弹层时一直显示, 鼠标移开也不消失;
-    // 点表情按钮时焦点离开了输入框, 只看焦点控件会跟着隐藏
-    let is_typing = window.composer.is_focused_in(live_id) || has_composer_popover(window, live_id);
     let shown = if window.auto_hide.is_hidden { 0.0 } else { 1.0 };
     let on_controls = |window: &mut MainWindow, is_inside, _: &mut Tx| {
         window.auto_hide.is_on_controls = is_inside;
@@ -150,7 +147,7 @@ pub(super) fn view(window: &MainWindow, live_id: LiveId, live: &Live, width: f32
         .items_end()
         .padding(MARGIN)
         .gap(MARGIN)
-        .group_opacity(if is_typing { 1.0 } else { 0.0 }, shown)
+        .group_opacity(rest_opacity(window, live_id), shown)
         .hover_motion(theme::ENTER, theme::EXIT)
         .opacity_motion(theme::ENTER)
         .child(capsule(key(live_id, "playback"), playback).on_hover_change(on_controls))
@@ -158,6 +155,21 @@ pub(super) fn view(window: &MainWindow, live_id: LiveId, live: &Live, width: f32
         .children(input.map(|input| input.on_hover_change(on_controls)))
         .child(spacer())
         .child(capsule(settings_key(live_id), settings).on_hover_change(on_controls))
+}
+
+/// 鼠标不在画面上时控件的不透明度
+///
+/// 正在输入, 或者开着输入框旁边的弹层时一直显示. 鼠标在画面上时也算显示:
+/// 弹层打开会拿走悬停, 如果这时才把它从 0 改成 1, 合成器会从 0 开始渐变, 控件闪一下
+pub(super) fn rest_opacity(window: &MainWindow, live_id: LiveId) -> f32 {
+    let is_typing = window.composer.is_focused_in(live_id) || has_composer_popover(window, live_id);
+    let is_pointer_here = window.hovered == Some(live_id) && !window.auto_hide.is_hidden;
+
+    if is_typing || is_pointer_here {
+        1.0
+    } else {
+        0.0
+    }
 }
 
 /// 窗格里是否开着输入, 表情或切换账号的弹层

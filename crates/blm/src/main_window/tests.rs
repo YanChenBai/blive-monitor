@@ -570,3 +570,19 @@ fn bringing_back_closes_the_popout() {
     runtime.update(|window, _| window.bring_back(live_id));
     assert!(runtime.state.popouts.is_empty());
 }
+
+/// 弹层打开会拿走悬停, 鼠标原本在画面上时控件的静止不透明度已经是 1, 不会闪
+#[test]
+fn controls_rest_visible_while_the_pointer_is_over_the_live() {
+    let mut runtime = runtime_with_room();
+    let live_id = first_live(&runtime);
+    runtime.update(|window, _| window.hovered = Some(live_id));
+    assert!((controls::rest_opacity(&runtime.state, live_id) - 1.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn controls_rest_hidden_when_the_pointer_is_elsewhere() {
+    let runtime = runtime_with_room();
+    let live_id = first_live(&runtime);
+    assert!(controls::rest_opacity(&runtime.state, live_id).abs() < f32::EPSILON);
+}

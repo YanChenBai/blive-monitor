@@ -234,7 +234,7 @@ fn info_view(window: &MainWindow, live: &Live, (left, right): (f32, f32)) -> El 
         .pb(20.0)
         .gradient(Color::BLACK.alpha(SHADE), Color::TRANSPARENT)
         .group_opacity(
-            0.0,
+            controls::rest_opacity(window, live.id),
             if window.auto_hide.is_hidden() {
                 0.0
             } else {

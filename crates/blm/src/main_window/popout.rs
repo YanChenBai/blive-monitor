@@ -6,7 +6,7 @@ use blm_layout::PaneId;
 use blm_ui::{capsule, disabled, icon_button, icons, selected, theme};
 use rune::{Color, Cx, El, SharedWindowSpec, Titlebar, Tx, WindowHandle, el};
 
-use super::{MainWindow, TITLEBAR_HEIGHT, flyout, overlay_view, pane};
+use super::{MainWindow, TITLEBAR_HEIGHT, controls, flyout, overlay_view, pane};
 use crate::live::{Live, LiveId};
 
 /// 独立窗口标识的前缀, 后面是直播的标识
@@ -218,7 +218,7 @@ fn buttons(window: &MainWindow, popout: &Popout, is_maximized: bool) -> El {
     ];
     capsule("popout/buttons", buttons)
         .pin(None, Some(MARGIN), Some(MARGIN), None)
-        .group_opacity(0.0, shown)
+        .group_opacity(controls::rest_opacity(window, live), shown)
         .hover_motion(theme::ENTER, theme::EXIT)
         .opacity_motion(theme::ENTER)
 }
