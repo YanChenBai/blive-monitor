@@ -214,18 +214,23 @@ impl<T> Panes<T> {
             .can_grow(pane, side, |pane| self.is_vacant(pane))
     }
 
-    /// 删除空窗格, 由相邻窗格补上
-    pub(crate) fn remove(&mut self, pane: PaneId) -> Result<(), LayoutError> {
-        if self.contents.contains_key(&pane) {
-            return Err(LayoutError::Blocked);
+    /// 删除窗格, 由相邻窗格补上, 返回窗格里原来的内容
+    ///
+    /// # Errors
+    ///
+    /// 布局不允许删除时返回布局的错误, 这时内容留在原处
+    pub(crate) fn remove(&mut self, pane: PaneId) -> Result<Option<T>, LayoutError> {
+        self.layout.remove(pane)?;
+        if self.solo == Some(pane) {
+            self.solo = None;
         }
 
-        self.layout.remove(pane)
+        Ok(self.contents.remove(&pane))
     }
 
-    /// 是不是可以删除的空窗格
+    /// 布局是否允许删除这个窗格, 有没有内容都可以
     pub(crate) fn can_remove(&self, pane: PaneId) -> bool {
-        self.is_vacant(pane) && self.layout.can_remove(pane)
+        self.layout.can_remove(pane)
     }
 
     /// 换成另一种布局, 内容按原来的顺序放入
@@ -350,10 +355,18 @@ mod tests {
     }
 
     #[test]
-    fn occupied_pane_cannot_be_removed() {
+    fn removing_an_occupied_pane_returns_its_content() {
         let mut panes = filled(Preset::Four, 1);
         let first = panes.reading_order()[0];
-        assert_eq!(panes.remove(first), Err(LayoutError::Blocked));
+        assert_eq!(panes.remove(first), Ok(Some(0)));
+    }
+
+    #[test]
+    fn removed_pane_leaves_the_layout() {
+        let mut panes = filled(Preset::Four, 1);
+        let first = panes.reading_order()[0];
+        panes.remove(first).unwrap();
+        assert_eq!(panes.layout().panes().len(), 3);
     }
 
     #[test]

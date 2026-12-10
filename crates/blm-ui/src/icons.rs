@@ -41,6 +41,9 @@ icons! {
     /// 关闭
     CLOSE = "close";
 
+    /// 删除
+    TRASH = "trash";
+
     /// 写弹幕
     COMPOSE = "compose";
 

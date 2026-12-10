@@ -67,22 +67,30 @@ fn live_items(window: &MainWindow, pane: PaneId, live: &Live) -> Vec<El> {
             window.remember_settings();
             window.panes.take(pane);
         }),
+        remove_item(window, pane),
     ]
 }
 
-/// 空窗格的菜单项
-fn empty_items(window: &MainWindow, pane: PaneId) -> Vec<El> {
-    let remove = action("menu/remove", &icons::CLOSE, "删除窗格", move |window| {
+/// 删除窗格, 里面有直播时停止播放
+fn remove_item(window: &MainWindow, pane: PaneId) -> El {
+    let remove = action("menu/remove", &icons::TRASH, "删除窗格", move |window| {
+        window.remember_settings();
+        // 返回的直播在这里丢弃, 播放随之停止
         if let Err(error) = window.panes.remove(pane) {
             tracing::warn!("删除窗格失败：{error}");
         }
     });
 
+    disabled(remove, !window.panes.can_remove(pane))
+}
+
+/// 空窗格的菜单项
+fn empty_items(window: &MainWindow, pane: PaneId) -> Vec<El> {
     vec![
         action("menu/add", &icons::PLUS, "添加直播", move |window| {
             window.open_search(Purpose::Add(Some(pane)));
         }),
-        disabled(remove, !window.panes.can_remove(pane)),
+        remove_item(window, pane),
     ]
 }
 
