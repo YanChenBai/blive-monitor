@@ -9,6 +9,7 @@ mod layouts;
 mod menus;
 mod mixer;
 mod pane;
+mod popout;
 mod rearrange;
 mod rooms;
 mod search;
@@ -29,6 +30,7 @@ pub(crate) use self::accounts::LoginResult;
 use self::composer::Composer;
 use self::controls::AutoHide;
 use self::flyout::Flyout;
+use self::popout::Popout;
 use self::rearrange::Gesture;
 use self::rooms::Page;
 use self::search::{Purpose, Search};
@@ -120,6 +122,9 @@ struct MainWindow {
 
     /// 自己保存的布局, 按保存的先后排列
     saved_layouts: Vec<SavedLayout>,
+
+    /// 打开着的独立窗口
+    popouts: Vec<Popout>,
 
     /// 添加过的直播间
     library: Library,
@@ -283,6 +288,7 @@ impl MainWindow {
             master: MasterVolume::default(),
             parked: Vec::new(),
             saved_layouts: Vec::new(),
+            popouts: Vec::new(),
             library: Library::default(),
             accounts: Accounts::default(),
             login: None,
@@ -372,6 +378,7 @@ impl MainWindow {
             has_changed = true;
         }
 
+        self.close_orphan_popouts();
         self.save_periodically(seconds, tx);
 
         has_changed
@@ -681,13 +688,28 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .child(page)
         .children(rooms::view(window))
         .child(caption::view(window, cx.is_maximized()))
-        .children(flyout::view(window))
-        .children(overlay_view(window))
+        .children(flyout::view(window, None))
+        .children(overlay_view(window, None))
         .children(window.notice.as_ref().map(notice_view))
 }
 
 /// 生成当前打开的弹层
-fn overlay_view(window: &MainWindow) -> Vec<El> {
+///
+/// `popout` 是要生成的独立窗口里的直播, 主窗口为空; 窗格的弹层只出现在窗格所在的窗口
+fn overlay_view(window: &MainWindow, popout: Option<LiveId>) -> Vec<El> {
+    let pane = match window.overlay {
+        Some(
+            Overlay::PaneMenu { pane, .. }
+            | Overlay::Composer { pane, .. }
+            | Overlay::Senders { pane, .. }
+            | Overlay::Emoticons { pane, .. },
+        ) => Some(pane),
+        _ => None,
+    };
+    if pane.and_then(|pane| window.popout_of(pane)) != popout {
+        return Vec::new();
+    }
+
     match window.overlay {
         None => Vec::new(),
         Some(Overlay::Search) => search::view(window).into(),

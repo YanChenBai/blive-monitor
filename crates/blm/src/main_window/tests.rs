@@ -520,3 +520,46 @@ fn removing_from_a_card_does_not_play_it() {
     runtime.frame(0.0);
     assert!(runtime.state.library.find(1).is_none() && runtime.state.page == Page::Rooms);
 }
+
+/// 第一个窗格里的直播放到了独立窗口里
+fn runtime_with_popout() -> Runtime<MainWindow> {
+    let mut runtime = runtime_with_room();
+    let pane = first_pane(&runtime);
+    runtime.update(|window, tx| window.pop_out(pane, tx));
+    runtime.frame(0.016);
+
+    runtime
+}
+
+/// 第一个窗格里直播的标识
+fn first_live(runtime: &Runtime<MainWindow>) -> LiveId {
+    let pane = first_pane(runtime);
+    runtime.state.panes.get(pane).unwrap().id
+}
+
+#[test]
+fn popped_live_leaves_a_placeholder_in_its_pane() {
+    let runtime = runtime_with_popout();
+    let id = first_live(&runtime);
+    assert!(runtime.find(&format!("popped/{}", id.0)).is_some());
+}
+
+#[test]
+fn bringing_back_shows_the_live_in_its_pane_again() {
+    let mut runtime = runtime_with_popout();
+    let id = first_live(&runtime);
+    runtime.click(&format!("popped/{}/back", id.0));
+    runtime.frame(0.016);
+    assert!(!runtime.state.is_popped(id));
+}
+
+#[test]
+fn removing_the_live_closes_its_popout() {
+    let mut runtime = runtime_with_popout();
+    let pane = first_pane(&runtime);
+    runtime.update(|window, _| {
+        window.panes.take(pane);
+    });
+    runtime.update(|window, _| window.close_orphan_popouts());
+    assert!(runtime.state.popouts.is_empty());
+}

@@ -1,6 +1,6 @@
 use blm_layout::{MAX_PANES, PaneId, Side};
 use blm_ui::{disabled, icons, menu_directions, menu_item, menu_panel, menu_separator, popover};
-use rune::{Align, El, el};
+use rune::{Align, El, Tx, el};
 
 use super::MainWindow;
 use super::search::Purpose;
@@ -42,6 +42,12 @@ fn live_items(window: &MainWindow, pane: PaneId, live: &Live) -> Vec<El> {
         action("menu/solo", &icons::EXPAND, solo, move |window| {
             window.panes.toggle_solo(pane);
         }),
+        menu_item("menu/popout", &icons::EXTERNAL, "独立窗口").on_press_tx(
+            move |window: &mut MainWindow, tx: &mut Tx| {
+                window.close_overlay();
+                window.pop_out(pane, tx);
+            },
+        ),
         action("menu/refresh", &icons::REFRESH, "刷新", move |window| {
             window.with_live(pane, Live::refresh);
         }),

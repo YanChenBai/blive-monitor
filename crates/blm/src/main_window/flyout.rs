@@ -9,7 +9,7 @@ use blm_ui::{
 use rune::{Align, El, Side, Tx, col, text};
 
 use super::{MainWindow, pane};
-use crate::live::{DANMAKU_FONT_SIZE, DANMAKU_ROWS, DanmakuSettings, Live};
+use crate::live::{DANMAKU_FONT_SIZE, DANMAKU_ROWS, DanmakuSettings, Live, LiveId};
 
 /// 面板和按钮之间的距离
 const GAP: f32 = 12.0;
@@ -92,8 +92,14 @@ pub(super) fn anchor(button: El, pane: PaneId, kind: Kind) -> El {
 }
 
 /// 生成当前打开的面板
-pub(super) fn view(window: &MainWindow) -> Option<El> {
+///
+/// `popout` 是要生成的独立窗口里的直播, 主窗口为空; 面板只出现在它的按钮所在的窗口
+pub(super) fn view(window: &MainWindow, popout: Option<LiveId>) -> Option<El> {
     let (pane, kind) = window.flyout.open?;
+    if window.popout_of(pane) != popout {
+        return None;
+    }
+
     let live = window.panes.get(pane)?;
     let content = match kind {
         Kind::Volume => volume(pane, live),
