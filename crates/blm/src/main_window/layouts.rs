@@ -51,13 +51,13 @@ const CELL: Color = Color {
 };
 
 /// 保存的布局右上角删除按钮的大小
-const REMOVE_SIZE: f32 = 20.0;
+const REMOVE_SIZE: f32 = 18.0;
 
 /// 删除按钮里叉号的大小
-const REMOVE_ICON: f32 = 12.0;
+const REMOVE_ICON: f32 = 11.0;
 
 /// 删除按钮和缩略图边缘的距离
-const REMOVE_INSET: f32 = 4.0;
+const REMOVE_INSET: f32 = 3.0;
 
 /// 删除按钮的底色, 压在浅色的窗格上也看得清
 const REMOVE_FILL: Color = Color {
@@ -207,7 +207,7 @@ fn saved_tile(saved: &SavedLayout) -> El {
         .group_opacity(0.0, 1.0)
         .hover_motion(theme::ENTER, theme::EXIT)
         .on_press(move |window: &mut MainWindow| window.remove_layout(id))
-        .child(rune::icon(&icons::CLOSE, REMOVE_ICON).color(theme::FOREGROUND));
+        .child(rune::icon(&icons::TRASH, REMOVE_ICON).color(theme::FOREGROUND));
 
     let layout = saved.layout.clone();
     thumbnail(&saved.layout, format!("layouts/saved/{id}"), &label)
