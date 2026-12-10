@@ -12,7 +12,9 @@ use crate::pictures::Shape;
 use crate::saved::SavedRoom;
 
 /// 卡片最窄多少, 按它决定每行放几张
-const CARD_MIN_WIDTH: f32 = 240.0;
+///
+/// 最窄的窗口 (480) 也要放下两列
+const CARD_MIN_WIDTH: f32 = 200.0;
 
 /// 卡片之间的距离, 和顶部胶囊之间的一样
 const GAP: f32 = caption::MARGIN;
@@ -124,6 +126,9 @@ impl MainWindow {
         if page != Page::Rooms {
             return;
         }
+
+        // 在别的页时窗口可能变过大小, 进来时直接按现在的宽度排, 不播换列的动画
+        self.reflow = Reflow::default();
 
         // 打开时顺便更新开播状态, 刚查过时不再请求
         self.refresh_stale_rooms();
@@ -474,6 +479,12 @@ mod tests {
             },
             settings: LiveSettings::default(),
         }
+    }
+
+    #[test]
+    fn narrowest_window_gets_two_columns() {
+        let content = 480.0 - caption::MARGIN * 2.0;
+        assert_eq!(Grid::new(content).columns, 2);
     }
 
     #[test]
