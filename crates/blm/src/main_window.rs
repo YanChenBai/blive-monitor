@@ -5,6 +5,7 @@ mod controls;
 mod divider;
 mod emoticons;
 mod flyout;
+mod layouts;
 mod menus;
 mod mixer;
 mod pane;
@@ -17,7 +18,7 @@ mod session;
 use std::time::Duration;
 
 use blm_api::{LiveEvent, Room};
-use blm_layout::{LayoutError, PaneId, Preset};
+use blm_layout::{Layout, LayoutError, PaneId, Preset};
 use blm_ui::{Glass, Origin, avatar, glass, theme};
 use rune::{
     App, AppSpec, Color, Cx, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker, WindowHandle, el,
@@ -37,7 +38,7 @@ use crate::library::Library;
 use crate::live::{DanmakuLayer, Live, LiveId, LiveMessage, MasterVolume};
 use crate::panes::Panes;
 use crate::pictures::{Pictures, Shape};
-use crate::saved::{self, Loaded, Saved, SavedWindow, Saver};
+use crate::saved::{self, Loaded, Saved, SavedLayout, SavedWindow, Saver};
 
 /// 第一次打开时的窗口大小
 const INITIAL_SIZE: (f32, f32) = (1280.0, 720.0);
@@ -116,6 +117,9 @@ struct MainWindow {
 
     /// 换到更小的布局时放不下的直播, 换回来时恢复
     parked: Vec<u64>,
+
+    /// 自己保存的布局, 按保存的先后排列
+    saved_layouts: Vec<SavedLayout>,
 
     /// 添加过的直播间
     library: Library,
@@ -275,6 +279,7 @@ impl MainWindow {
             panes: Panes::new(Preset::Four),
             master: MasterVolume::default(),
             parked: Vec::new(),
+            saved_layouts: Vec::new(),
             library: Library::default(),
             accounts: Accounts::default(),
             login: None,
@@ -601,9 +606,9 @@ impl MainWindow {
     /// 换布局
     ///
     /// 放不下的直播停止播放但会记住, 有空窗格时恢复
-    fn apply_preset(&mut self, preset: Preset) {
+    fn apply_layout(&mut self, layout: Layout) {
         self.remember_settings();
-        let excess = self.panes.apply(preset);
+        let excess = self.panes.apply(layout);
         let excess = excess.iter().map(|live| live.room_id);
         self.parked.splice(0..0, excess);
 
@@ -697,7 +702,7 @@ fn overlay_view(window: &MainWindow) -> Vec<El> {
             room_id,
             is_from_popover,
         }) => vec![senders::view(window, pane, room_id, is_from_popover)],
-        Some(Overlay::Layouts { at }) => menus::layouts(window, at),
+        Some(Overlay::Layouts { at }) => layouts::layouts(window, at),
     }
 }
 

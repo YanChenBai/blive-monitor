@@ -23,6 +23,7 @@ impl MainWindow {
         window.placement = saved.session.window;
         window.is_on_top = saved.session.is_on_top;
         window.master = saved.session.master.normalized();
+        window.saved_layouts = saved.session.layouts;
         if let Some(layout) = saved.session.layout {
             window.panes = Panes::from_layout(layout);
         }
@@ -174,6 +175,7 @@ impl MainWindow {
                 layout: Some(self.panes.layout().clone()),
                 panes,
                 parked: self.parked.clone(),
+                layouts: self.saved_layouts.clone(),
             },
             rooms: self.library.rooms().to_vec(),
             accounts: self.accounts.saved().clone(),

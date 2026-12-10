@@ -72,6 +72,19 @@ pub(crate) struct Session {
 
     /// 换到更小的布局时放不下的直播间
     pub(crate) parked: Vec<u64>,
+
+    /// 自己保存的布局
+    pub(crate) layouts: Vec<SavedLayout>,
+}
+
+/// 自己保存的一种布局
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SavedLayout {
+    /// 保存时分配, 删掉别的布局后也不变
+    pub(crate) id: u32,
+
+    /// 窗格的排列
+    pub(crate) layout: Layout,
 }
 
 /// 添加过的直播间和它的设置

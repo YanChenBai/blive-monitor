@@ -227,16 +227,16 @@ impl<T> Panes<T> {
         self.is_vacant(pane) && self.layout.can_remove(pane)
     }
 
-    /// 换成预设布局, 内容按原来的顺序放入
+    /// 换成另一种布局, 内容按原来的顺序放入
     ///
     /// 返回放不下的内容
-    pub(crate) fn apply(&mut self, preset: Preset) -> Vec<T> {
+    pub(crate) fn apply(&mut self, layout: Layout) -> Vec<T> {
         let mut contents: Vec<_> = self
             .reading_order()
             .into_iter()
             .filter_map(|pane| self.contents.remove(&pane))
             .collect();
-        self.layout = Layout::preset(preset);
+        self.layout = layout;
         self.solo = None;
 
         let vacancies = self.reading_order();
@@ -326,13 +326,13 @@ mod tests {
     #[test]
     fn smaller_preset_returns_the_excess() {
         let mut panes = filled(Preset::Six, 6);
-        assert_eq!(panes.apply(Preset::Four), [4, 5]);
+        assert_eq!(panes.apply(Layout::preset(Preset::Four)), [4, 5]);
     }
 
     #[test]
     fn larger_preset_keeps_the_order() {
         let mut panes = filled(Preset::Four, 4);
-        panes.apply(Preset::Six);
+        panes.apply(Layout::preset(Preset::Six));
         assert_eq!(
             in_order(&panes),
             [Some(0), Some(1), Some(2), Some(3), None, None]

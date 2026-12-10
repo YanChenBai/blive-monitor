@@ -168,6 +168,45 @@ fn layouts_open_under_the_top_button() {
     assert_eq!(runtime.state.overlay, Some(Overlay::Layouts { at: None }));
 }
 
+/// 切开一个窗格, 布局不再是预设, 然后打开布局弹层
+fn runtime_with_custom_layout() -> Runtime<MainWindow> {
+    let mut runtime = runtime();
+    runtime.update(|window, _| {
+        let pane = window.panes.reading_order()[0];
+        window.panes.split(pane, blm_layout::Side::Right).unwrap();
+    });
+    runtime.frame(0.016);
+    runtime.click("caption/layout");
+
+    runtime
+}
+
+#[test]
+fn custom_layout_can_be_saved_from_the_popover() {
+    let mut runtime = runtime_with_custom_layout();
+    runtime.click("layouts/save");
+    assert_eq!(runtime.state.saved_layouts.len(), 1);
+}
+
+#[test]
+fn saved_layout_can_be_removed() {
+    let mut runtime = runtime_with_custom_layout();
+    runtime.click("layouts/save");
+    runtime.frame(0.016);
+    runtime.click("layouts/saved/0/remove");
+    assert!(runtime.state.saved_layouts.is_empty());
+}
+
+#[test]
+fn saved_layout_is_applied_on_click() {
+    let mut runtime = runtime_with_custom_layout();
+    runtime.click("layouts/save");
+    runtime.click("layouts/4 格");
+    runtime.frame(0.016);
+    runtime.click("layouts/saved/0");
+    assert_eq!(runtime.state.panes.layout().panes().len(), 5);
+}
+
 #[test]
 fn search_opens_from_the_top_buttons() {
     let mut runtime = runtime();
@@ -356,7 +395,7 @@ fn enter_over_a_pane_focuses_the_composer() {
 fn runtime_with_narrow_pane() -> Runtime<MainWindow> {
     let mut runtime = runtime_with_room();
     sign_in(&mut runtime, 1);
-    runtime.update(|window, _| window.apply_preset(Preset::Twelve));
+    runtime.update(|window, _| window.apply_layout(Layout::preset(Preset::Twelve)));
     runtime.frame(0.016);
 
     runtime
