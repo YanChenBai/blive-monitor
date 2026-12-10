@@ -94,17 +94,29 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .filter(|_| width >= TIME_MIN_WIDTH)
         .map(|started_at| format_elapsed(elapsed_since(started_at)));
     let quality = quality_button(pane, live);
-    let compose = composer::compose_button(pane, live, width);
     let sizes = Sizes {
         time: time.as_deref().map(time_width),
         quality: quality
             .is_some()
             .then(|| quality_width(live.quality_name())),
-        has_compose: compose.is_some(),
+        has_compose: false,
         margin: MARGIN,
     };
-    let kept = fit::kept(width, &sizes);
+
+    // 先试着把输入框放进控制条, 只能去掉时长和清晰度; 放不下就换成发弹幕按钮
+    let beside_input = fit::kept(width - composer::MIN_BAR_WIDTH - MARGIN, &sizes);
+    let is_inline = fit::keeps_essentials(&beside_input);
+    let kept = if is_inline {
+        beside_input
+    } else {
+        let sizes = Sizes {
+            has_compose: true,
+            ..sizes
+        };
+        fit::kept(width, &sizes)
+    };
     let has = |part: Optional| kept.contains(&part);
+    let compose = composer::compose_button(pane, live, is_inline);
 
     let playback = [Some(pause_button(pane, live))]
         .into_iter()
@@ -123,7 +135,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
     .into_iter()
     .flatten();
 
-    let input = composer::view(window, pane, live, width);
+    let input = composer::view(window, pane, live, is_inline);
     // 正在输入, 或者开着输入框旁边的弹层时一直显示, 鼠标移开也不消失;
     // 点表情按钮时焦点离开了输入框, 只看焦点控件会跟着隐藏
     let is_typing = window.composer.is_focused_in(pane) || has_composer_popover(window, pane);

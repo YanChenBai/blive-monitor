@@ -19,8 +19,13 @@ const DEFAULT_LIMIT: usize = 40;
 /// 输入框最宽多少, 窗格宽时不会拉得太长
 pub(super) const MAX_WIDTH: f32 = 420.0;
 
-/// 窗格比这窄时放不下输入框和两边的按钮, 不显示
-pub(super) const MIN_PANE_WIDTH: f32 = 420.0;
+/// 输入框胶囊最窄多少: 头像, 能看清几个字的输入区, 字数, 表情和发送
+///
+/// 控制条放不下这么宽时改用发弹幕按钮
+pub(super) const MIN_BAR_WIDTH: f32 = 300.0;
+
+/// 输入区最窄多少, 再窄就看不见输入的字
+const INPUT_MIN_WIDTH: f32 = 100.0;
 
 /// 输入框分到的空余宽度是两边空白的几倍
 const BAR_GROW: f32 = 6.0;
@@ -279,9 +284,11 @@ pub(super) fn emoticon_button_key(pane: PaneId) -> String {
 /// 控制条中间的输入框; 还没有直播间信息或者窗格太窄时返回 `None`
 ///
 /// 从左到右是输入框, 字数, 表情和发送; 没有登录时是一个登录按钮
-pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -> Option<El> {
+///
+/// `is_inline` 为假时控制条放不下, 不显示
+pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, is_inline: bool) -> Option<El> {
     let room_id = live.room.as_ref()?.id;
-    if width < MIN_PANE_WIDTH {
+    if !is_inline {
         return None;
     }
 
@@ -289,15 +296,15 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
     Some(
         input_bar(window, pane, room_id)
             .grow(BAR_GROW)
-            .min_w(0.0)
+            .min_w(MIN_BAR_WIDTH)
             .max_w(MAX_WIDTH),
     )
 }
 
-/// 窄窗格放不下输入框, 在右边胶囊里放一个按钮, 点开弹层输入
-pub(super) fn compose_button(pane: PaneId, live: &Live, width: f32) -> Option<El> {
+/// 控制条放不下输入框时, 在右边胶囊里放一个按钮, 点开弹层输入
+pub(super) fn compose_button(pane: PaneId, live: &Live, is_inline: bool) -> Option<El> {
     let room_id = live.room.as_ref()?.id;
-    if width >= MIN_PANE_WIDTH {
+    if is_inline {
         return None;
     }
 
@@ -362,7 +369,7 @@ fn input_bar(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
         )
         .without_field_menu()
         .grow(1.0)
-        .min_w(0.0)
+        .min_w(INPUT_MIN_WIDTH)
         .h(theme::ICON_BUTTON)
         .px(12.0)
         .align_y(Align::Center)

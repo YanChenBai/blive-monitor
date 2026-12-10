@@ -68,6 +68,13 @@ pub(super) fn kept(width: f32, sizes: &Sizes) -> Vec<Optional> {
     kept
 }
 
+/// 刷新, 弹幕开关和音量都还在, 只去掉了时长或清晰度
+pub(super) fn keeps_essentials(kept: &[Optional]) -> bool {
+    [Optional::Refresh, Optional::Danmaku, Optional::Volume]
+        .iter()
+        .all(|part| kept.contains(part))
+}
+
 /// 显示 `kept` 时控制条需要的宽度
 fn required_width(kept: &[Optional], sizes: &Sizes) -> f32 {
     let has = |part: Optional| kept.contains(&part);
@@ -145,6 +152,18 @@ mod tests {
     #[test]
     fn tiny_pane_keeps_only_the_essentials() {
         assert!(kept(0.0, &sizes()).is_empty());
+    }
+
+    #[test]
+    fn losing_only_time_and_quality_keeps_essentials() {
+        let kept = [Optional::Refresh, Optional::Danmaku, Optional::Volume];
+        assert!(keeps_essentials(&kept));
+    }
+
+    #[test]
+    fn losing_refresh_does_not_keep_essentials() {
+        let kept = [Optional::Danmaku, Optional::Volume];
+        assert!(!keeps_essentials(&kept));
     }
 
     #[test]
