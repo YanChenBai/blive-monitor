@@ -1,7 +1,7 @@
 //! 选择窗格布局的弹层: 内置的几种, 加上自己保存的布局
 
 use blm_layout::{Layout, Preset, Rect};
-use blm_ui::{capsule, icon_button, icons, popover, pressable, selected, theme};
+use blm_ui::{icons, popover, pressable, selected, theme};
 use rune::{Align, Color, El, ScrollSpec, col, el, row, text};
 
 use super::menus::at_point;
@@ -48,6 +48,21 @@ const CELL_RADIUS: f32 = theme::RADIUS - THUMBNAIL_PADDING;
 const CELL: Color = Color {
     a: 0.55,
     ..theme::FOREGROUND
+};
+
+/// 保存的布局右上角删除按钮的大小
+const REMOVE_SIZE: f32 = 20.0;
+
+/// 删除按钮里叉号的大小
+const REMOVE_ICON: f32 = 12.0;
+
+/// 删除按钮和缩略图边缘的距离
+const REMOVE_INSET: f32 = 4.0;
+
+/// 删除按钮的底色, 压在浅色的窗格上也看得清
+const REMOVE_FILL: Color = Color {
+    a: 0.7,
+    ..Color::BLACK
 };
 
 /// 弹层和窗口边缘至少留出的距离
@@ -181,13 +196,18 @@ fn saved_tile(saved: &SavedLayout) -> El {
     let id = saved.id;
     let label = format!("我的布局 {}", id + 1);
 
-    let remove = icon_button(format!("layouts/saved/{id}/remove"), &icons::CLOSE, "删除")
+    // 缩略图很小, 普通的图标按钮会盖住大半, 所以用一个小圆点放在右上角
+    let remove = pressable(row(), format!("layouts/saved/{id}/remove"), "删除")
+        .help("删除")
+        .size(REMOVE_SIZE, REMOVE_SIZE)
+        .radius(REMOVE_SIZE / 2.0)
+        .fill(REMOVE_FILL)
         .hover_fill(theme::CLOSE)
-        .on_press(move |window: &mut MainWindow| window.remove_layout(id));
-    let remove = capsule(format!("layouts/saved/{id}/actions"), [remove])
-        .pin(Some(0.0), None, Some(0.0), None)
+        .pin(None, Some(REMOVE_INSET), Some(REMOVE_INSET), None)
         .group_opacity(0.0, 1.0)
-        .hover_motion(theme::ENTER, theme::EXIT);
+        .hover_motion(theme::ENTER, theme::EXIT)
+        .on_press(move |window: &mut MainWindow| window.remove_layout(id))
+        .child(rune::icon(&icons::CLOSE, REMOVE_ICON).color(theme::FOREGROUND));
 
     let layout = saved.layout.clone();
     thumbnail(&saved.layout, format!("layouts/saved/{id}"), &label)
