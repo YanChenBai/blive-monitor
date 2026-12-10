@@ -118,7 +118,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, live: &Live, width: f32) -
         .child(spacer())
         .children(input.map(|input| input.on_hover_change(on_controls)))
         .child(spacer())
-        .child(capsule(key(pane, "settings"), settings).on_hover_change(on_controls))
+        .child(capsule(settings_key(pane), settings).on_hover_change(on_controls))
 }
 
 /// 窗格里是否开着输入, 表情或切换账号的弹层
@@ -207,6 +207,11 @@ fn quality_button(pane: PaneId, live: &Live) -> Option<El> {
     let button = capsule_button("", name).label(format!("清晰度：{name}"));
 
     Some(flyout::anchor(button, pane, Kind::Quality))
+}
+
+/// 右边设置胶囊的标识, 窄窗格的输入框和它右边对齐
+pub(super) fn settings_key(pane: PaneId) -> String {
+    key(pane, "settings")
 }
 
 /// 按钮的标识, 同一个窗格内不重复

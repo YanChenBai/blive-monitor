@@ -4,10 +4,10 @@ use std::collections::HashMap;
 
 use blm_api::{ApiError, Client, EmoticonPackage, Message as Danmaku};
 use blm_layout::PaneId;
-use blm_ui::{capsule, disabled, icon_button, icons, popover, pressable, theme};
+use blm_ui::{capsule, disabled, floating, icon_button, icons, pressable, theme};
 use rune::{Align, Color, El, Key, KeyEvent, Side, TextEdit, Tx, text, text_input};
 
-use super::{MainWindow, Overlay, pane, senders};
+use super::{MainWindow, Overlay, controls, pane, senders};
 use crate::background::{Message, Outbox, Task};
 use crate::live::Live;
 
@@ -309,10 +309,12 @@ pub(super) fn compose_button(pane: PaneId, live: &Live, width: f32) -> Option<El
 }
 
 /// 窄窗格里输入用的弹层, 挂在发弹幕按钮上面
+///
+/// 输入框本身就是一条胶囊, 直接浮在上面, 不再套弹层的底板; 和下面的设置胶囊右边对齐
 pub(super) fn popover_view(window: &MainWindow, pane: PaneId, room_id: u64) -> El {
-    popover(
+    floating(
         format!("composer/{pane:?}/popover"),
-        compose_button_key(pane),
+        controls::settings_key(pane),
         Side::Top,
         Align::End,
         input_bar(window, pane, room_id).w(POPOVER_WIDTH),
