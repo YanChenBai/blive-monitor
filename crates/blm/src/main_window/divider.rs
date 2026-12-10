@@ -8,11 +8,8 @@ use super::rearrange::Gesture;
 /// 可以按住的宽度, 比看得见的缝宽, 方便按中
 const THICKNESS: f32 = 6.0;
 
-/// 悬停和拖动时显示的细线
-const LINE: f32 = 1.0;
-
-/// 细线的不透明度
-const LINE_OPACITY: f32 = 0.7;
+/// 悬停和拖动时显示的细线, 粗一点和画面里的白色内容分开
+const LINE: f32 = 2.0;
 
 /// 分隔线停住以后, 鼠标再往前这么多 (占窗格页的比例) 就合并
 const MERGE_OVERSHOOT: f32 = 0.04;
@@ -79,7 +76,9 @@ fn divider_view(divider: Divider, rect: Rect, size: (f32, f32)) -> El {
             handle_drag(window, divider, drag, tx);
         })
         .child(
-            line.fill(theme::FOREGROUND.alpha(LINE_OPACITY))
+            // 用强调色, 不和白色的弹幕和画面混在一起
+            line.fill(theme::ACCENT)
+                .radius(LINE / 2.0)
                 .group_opacity(0.0, 1.0)
                 .hover_motion(theme::HOVER, theme::HOVER),
         )

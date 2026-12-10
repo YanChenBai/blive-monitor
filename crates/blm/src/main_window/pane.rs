@@ -19,6 +19,12 @@ const EMPTY_ICON: f32 = 24.0;
 /// 正在拖动的窗格留在原处的画面
 const DRAGGED_OPACITY: f32 = 0.4;
 
+/// 没有画面时盖在黑底上的颜色, 未开播, 加载中和空窗格都用它, 看起来是同一种底
+const STATUS_SHADE: Color = Color {
+    a: 0.6,
+    ..theme::BACKGROUND
+};
+
 /// 窗格在窗格页里的位置, 单位是逻辑像素
 #[derive(Clone, Copy)]
 struct Frame {
@@ -110,17 +116,22 @@ fn frame(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Option<Frame> {
 
 /// 空窗格, 点击后搜索
 fn empty_view(pane: PaneId) -> El {
-    col()
-        .key(format!("empty/{pane:?}"))
+    // 和未开播的窗格同样的底色: 黑底上盖一层状态遮罩
+    let content = col()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .center()
+        .fill(STATUS_SHADE)
+        .child(icon(&icons::PLUS, EMPTY_ICON).color(theme::FAINT));
+
+    el().key(format!("empty/{pane:?}"))
         .role("button")
         .label("添加直播")
         .focusable(true)
         .press_on_return()
-        .center()
-        .fill(theme::BACKGROUND)
+        .fill(Color::BLACK)
         .cursor(Cursor::Pointer)
         .on_press(move |window: &mut MainWindow| window.open_search(Purpose::Add(Some(pane))))
-        .child(icon(&icons::PLUS, EMPTY_ICON).color(theme::FAINT))
+        .child(content)
 }
 
 /// 有直播的窗格, 包括画面上的所有控件
@@ -284,7 +295,7 @@ fn status_view(playback: &Playback) -> Option<El> {
             .center()
             .gap(4.0)
             .px(16.0)
-            .fill(theme::BACKGROUND.alpha(0.6))
+            .fill(STATUS_SHADE)
             .child(text(title).font(theme::TEXT).color(theme::MUTED))
             .children(detail),
     )
