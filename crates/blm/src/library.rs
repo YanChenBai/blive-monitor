@@ -67,6 +67,16 @@ impl Library {
         self.rebuild_index();
     }
 
+    /// 去掉直播间和它的设置, 没有添加过时什么也不做
+    pub(crate) fn remove(&mut self, id: u64) {
+        let Some(position) = self.position(id) else {
+            return;
+        };
+
+        self.rooms.remove(position);
+        self.rebuild_index();
+    }
+
     /// 查找直播间, 空的查询返回全部
     pub(crate) fn search(&self, query: &str) -> impl Iterator<Item = &Room> {
         self.index
@@ -186,6 +196,24 @@ pub(crate) mod tests {
         library.remember(1, quiet());
         library.insert(room(1, "乙"));
         assert_eq!(library.settings(1), quiet());
+    }
+
+    #[test]
+    fn removed_room_is_no_longer_found() {
+        let mut library = Library::default();
+        library.insert(room(1, "甲"));
+        library.remove(1);
+        assert!(library.find(1).is_none());
+    }
+
+    #[test]
+    fn removed_room_is_no_longer_searchable() {
+        let mut library = Library::default();
+        library.insert(room(1, "甲"));
+        library.insert(room(2, "乙"));
+        library.remove(1);
+        let names: Vec<_> = library.search("").map(|room| room.name.as_str()).collect();
+        assert_eq!(names, ["乙"]);
     }
 
     #[test]
