@@ -1,4 +1,4 @@
-use rune::{Env, Mods, Runtime};
+use rune::{Env, Mods, Runtime, WheelEvent};
 
 use super::*;
 use crate::accounts::tests::{account, credential};
@@ -639,4 +639,30 @@ fn actions_menu_lists_the_page_actions() {
     runtime.click("caption/actions/more");
     runtime.settle_all();
     assert!(runtime.find("caption/more/Add").is_some());
+}
+
+/// 在第一个窗格中间滚一格滚轮
+fn wheel_on_first_live(runtime: &mut Runtime<MainWindow>, dy: f32) {
+    let key = format!("live/{}", first_live(runtime).0);
+    let (x, y) = runtime.find(&key).unwrap();
+    runtime.wheel_event(WheelEvent::new(0.0, dy).at(x, y));
+    runtime.frame(0.032);
+}
+
+#[test]
+fn wheel_on_a_live_raises_its_volume() {
+    let mut runtime = runtime_with_room();
+    let before = runtime.state.live(first_live(&runtime)).unwrap().volume();
+
+    wheel_on_first_live(&mut runtime, 120.0);
+
+    let after = runtime.state.live(first_live(&runtime)).unwrap().volume();
+    assert_eq!(after, before.saturating_add(5).min(100));
+}
+
+#[test]
+fn wheel_on_a_live_shows_the_volume_hint() {
+    let mut runtime = runtime_with_room();
+    wheel_on_first_live(&mut runtime, -120.0);
+    assert!(runtime.find("volume-hint").is_some());
 }

@@ -15,6 +15,7 @@ mod rooms;
 mod search;
 mod senders;
 mod session;
+mod volume_hint;
 
 use std::time::{Duration, Instant};
 
@@ -34,6 +35,7 @@ use self::popout::Popout;
 use self::rearrange::Gesture;
 use self::rooms::{Page, Reflow};
 use self::search::{Purpose, Search};
+use self::volume_hint::VolumeHint;
 use crate::accounts::{AccountId, Accounts};
 use crate::background::{Message, Services, Task};
 use crate::library::Library;
@@ -189,6 +191,9 @@ struct MainWindow {
     /// 正在显示的提示
     notice: Option<Notice>,
 
+    /// 滚轮调音量时画面中间的提示
+    volume_hint: Option<VolumeHint>,
+
     /// 窗口显示之后才有
     handle: Option<WindowHandle>,
 
@@ -316,6 +321,7 @@ impl MainWindow {
             hovered: None,
             next_tick: 0.0,
             notice: None,
+            volume_hint: None,
             handle: None,
             placement: None,
             is_on_top: false,
@@ -366,6 +372,7 @@ impl MainWindow {
         {
             has_changed = true;
         }
+        has_changed |= self.poll_volume_hint(seconds);
 
         // 鼠标在画面上时每秒都会来这里, 顺便检查要不要隐藏控件
         let can_hide = self.overlay.is_none()

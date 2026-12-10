@@ -4,7 +4,9 @@ use rune::{Color, Cursor, El, SurfaceFit, col, el, icon, row, text};
 
 use super::rearrange::Gesture;
 use super::search::Purpose;
-use super::{MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rearrange};
+use super::{
+    MainWindow, Overlay, PANE_GAP, TITLEBAR_HEIGHT, caption, controls, rearrange, volume_hint,
+};
 use crate::live::{Live, LiveId, Playback};
 
 /// 主播头像的大小
@@ -183,6 +185,7 @@ pub(super) fn live_layers(
                 window.hovered = None;
             }
         })
+        .on_wheel(move |window: &mut MainWindow, event, tx| window.wheel_volume(live_id, event, tx))
         .on_layout_tx(move |window: &mut MainWindow, [_, _, width, height], tx| {
             let scale = tx.scale();
             window.with_live(live_id, |live, services| {
@@ -194,6 +197,7 @@ pub(super) fn live_layers(
         .child(danmaku)
         .child(info_view(window, live, reserved))
         .children(status_view(&live.playback))
+        .children(volume_hint::view(window, live))
         .child(controls::view(window, live_id, live, width))
 }
 

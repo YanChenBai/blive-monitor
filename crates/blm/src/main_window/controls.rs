@@ -29,9 +29,6 @@ const MARGIN: f32 = 10.0;
 /// 控制条的高度, 包括下方的空白
 pub(super) const HEIGHT: f32 = theme::CAPSULE + MARGIN * 2.0;
 
-/// 滚轮每次改变的音量
-const VOLUME_STEP: f32 = 5.0;
-
 /// 鼠标停下这么久后隐藏控件, 单位是秒
 const HIDE_DELAY: f64 = 2.5;
 
@@ -217,13 +214,8 @@ fn volume_button(live_id: LiveId, live: &Live) -> El {
         .on_press(move |window: &mut MainWindow| {
             window.with_live(live_id, |live, _| live.toggle_muted());
         })
-        .on_wheel(move |window: &mut MainWindow, event, _| {
-            if !event.momentum && event.dy != 0.0 {
-                window.with_live(live_id, |live, _| {
-                    live.change_volume(event.dy.signum() * VOLUME_STEP);
-                });
-            }
-            true
+        .on_wheel(move |window: &mut MainWindow, event, tx| {
+            window.wheel_volume(live_id, event, tx)
         });
 
     flyout::anchor(button, live_id, Kind::Volume)
