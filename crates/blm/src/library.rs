@@ -1,4 +1,4 @@
-use blm_api::Room;
+use blm_api::{LiveEvent, Room};
 use blm_search::{Document, Index};
 
 use crate::live::LiveSettings;
@@ -64,6 +64,24 @@ impl Library {
             }
         }
 
+        self.rebuild_index();
+    }
+
+    /// 按直播连接收到的开播, 下播和改标题更新直播间, 其他事件和没有添加过的直播间忽略
+    pub(crate) fn apply_event(&mut self, id: u64, event: &LiveEvent) {
+        let Some(saved) = self
+            .position(id)
+            .and_then(|position| self.rooms.get_mut(position))
+        else {
+            return;
+        };
+
+        match event {
+            LiveEvent::LiveStarted => saved.room.is_live = true,
+            LiveEvent::LiveEnded => saved.room.is_live = false,
+            LiveEvent::RoomChanged { title } => saved.room.title.clone_from(title),
+            _ => return,
+        }
         self.rebuild_index();
     }
 
@@ -168,6 +186,25 @@ pub(crate) mod tests {
             volume: 10,
             ..LiveSettings::default()
         }
+    }
+
+    #[test]
+    fn changed_title_can_be_searched() {
+        let mut library = Library::new(Vec::new());
+        library.insert(room(1, "主播"));
+        let event = LiveEvent::RoomChanged {
+            title: "新标题".to_owned(),
+        };
+        library.apply_event(1, &event);
+        assert_eq!(library.search("新标题").count(), 1);
+    }
+
+    #[test]
+    fn live_ended_marks_the_room_offline() {
+        let mut library = Library::new(Vec::new());
+        library.insert(room(1, "主播"));
+        library.apply_event(1, &LiveEvent::LiveEnded);
+        assert!(!library.rooms()[0].room.is_live);
     }
 
     #[test]

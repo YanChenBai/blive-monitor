@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use rune::{Tx, WindowHandle, WindowPlacement};
 
 use blm_api::Credential;
@@ -11,6 +13,11 @@ use crate::saved::{Saved, SavedWindow, Saver, Session};
 
 /// 隔这么多秒检查一次有没有变化
 const SAVE_INTERVAL: f64 = 2.0;
+
+/// 开播状态查到后这么久以内算新的, 打开搜索框或直播间页时不再查询
+///
+/// 正在播放的直播间由直播连接随时更新, 不受影响; 手动刷新也不受影响
+const ROOMS_FRESH_FOR: Duration = Duration::from_secs(60);
 
 impl MainWindow {
     /// 按保存的数据创建
@@ -77,11 +84,27 @@ impl MainWindow {
         tx.request_poll();
     }
 
-    /// 查询添加过的直播间有没有开播
+    /// 开播状态不是刚查过时重新查询
+    pub(super) fn refresh_stale_rooms(&mut self) {
+        let is_fresh = self
+            .rooms_checked_at
+            .is_some_and(|checked_at| checked_at.elapsed() < ROOMS_FRESH_FOR);
+        if is_fresh {
+            return;
+        }
+
+        self.refresh_rooms();
+    }
+
+    /// 查询添加过的直播间有没有开播, 正在查询时不重复请求
     pub(super) fn refresh_rooms(&mut self) {
         let Some(services) = &self.services else {
             return;
         };
+        if self.rooms_request.is_some() {
+            return;
+        }
+
         let user_ids: Vec<_> = self
             .library
             .rooms()

@@ -15,7 +15,7 @@ mod search;
 mod senders;
 mod session;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use blm_api::{LiveEvent, Room};
 use blm_layout::{Layout, LayoutError, PaneId, Preset};
@@ -135,6 +135,9 @@ struct MainWindow {
 
     /// 正在查询的开播状态, 重新查询时取消上一次
     rooms_request: Option<Task>,
+
+    /// 上次查到开播状态的时间, 还没查到过时为空
+    rooms_checked_at: Option<Instant>,
 
     /// 下一次播放的标识
     next_live: u64,
@@ -285,6 +288,7 @@ impl MainWindow {
             login: None,
             account_check: None,
             rooms_request: None,
+            rooms_checked_at: None,
             next_live: 0,
             size: INITIAL_SIZE,
             overlay: None,
@@ -392,6 +396,7 @@ impl MainWindow {
                 }
                 Message::Rooms(Ok(rooms)) => {
                     self.rooms_request = None;
+                    self.rooms_checked_at = Some(Instant::now());
                     self.receive_rooms(rooms);
                 }
                 // 只影响列表里的开播标记, 播放时会再查询
@@ -420,6 +425,10 @@ impl MainWindow {
         let Some(pane) = self.panes.find(|live| live.id == id) else {
             return;
         };
+        // 开播, 下播和改标题记到列表上, 直播间页和搜索不用等下次查询
+        if let (LiveMessage::Event(event), Some(live)) = (&message, self.panes.get(pane)) {
+            self.library.apply_event(live.room_id, event);
+        }
 
         // 图片在后台下载, 收到消息时就开始, 显示时多半已经好了
         match &message {
@@ -534,7 +543,7 @@ impl MainWindow {
         self.flyout.close();
         self.overlay = Some(Overlay::Search);
         self.modal_origin = Origin::CENTER;
-        self.refresh_rooms();
+        self.refresh_stale_rooms();
     }
 
     /// 关闭当前的弹层

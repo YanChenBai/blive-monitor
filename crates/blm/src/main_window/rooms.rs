@@ -72,10 +72,8 @@ impl MainWindow {
             return;
         }
 
-        // 打开时顺便更新开播状态, 正在查时不重复请求
-        if self.rooms_request.is_none() {
-            self.refresh_rooms();
-        }
+        // 打开时顺便更新开播状态, 刚查过时不再请求
+        self.refresh_stale_rooms();
         self.request_covers();
     }
 
@@ -211,11 +209,7 @@ pub(super) fn actions(window: &MainWindow) -> Vec<El> {
 
     let refresh = icon_button("rooms/refresh", &icons::REFRESH, refresh_label)
         .opacity(if is_refreshing { 0.5 } else { 1.0 })
-        .on_press(|window: &mut MainWindow| {
-            if window.rooms_request.is_none() {
-                window.refresh_rooms();
-            }
-        });
+        .on_press(MainWindow::refresh_rooms);
     let add = icon_button("rooms/add", &icons::PLUS, "添加直播间")
         .on_press(|window: &mut MainWindow| window.open_search(Purpose::Add(None)));
 
