@@ -269,7 +269,9 @@ fn card(window: &MainWindow, room: &Room, width: f32) -> El {
         .child(info(window, room))
 }
 
-/// 封面图片, 没开播的压暗; 没有封面时用头像代替
+/// 封面图片, 没开播的压暗
+///
+/// 没有封面, 封面还在下载或者下载失败时用头像代替, 卡片不会空着
 fn cover(window: &MainWindow, room: &Room) -> El {
     let picture = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -281,11 +283,10 @@ fn cover(window: &MainWindow, room: &Room) -> El {
     {
         Some(pixels) => picture.pixels_fit(pixels, SurfaceFit::Fill),
         // 头像放在上半部分, 不和底部的名字重叠
-        None if room.cover_url.is_empty() => picture
+        None => picture
             .items_center()
             .pt(BADGE_INSET * 2.0 + BADGE_HEIGHT)
             .child(window.avatar(room, PLACEHOLDER_AVATAR)),
-        None => picture,
     };
 
     picture.opacity(if room.is_live { 1.0 } else { OFFLINE_OPACITY })
