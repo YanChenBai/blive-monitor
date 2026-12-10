@@ -253,7 +253,7 @@ impl<T> Panes<T> {
     }
 
     /// 窗格存在并且没有内容
-    fn is_vacant(&self, pane: PaneId) -> bool {
+    pub(crate) fn is_vacant(&self, pane: PaneId) -> bool {
         self.layout.rect(pane).is_some() && !self.contents.contains_key(&pane)
     }
 

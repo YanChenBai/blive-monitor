@@ -733,3 +733,41 @@ fn docking_on_an_edge_splits_the_pane() {
     let after = runtime.state.panes.layout().panes().len();
     assert!(after == before + 1 && !runtime.state.is_popped(LiveId(1)));
 }
+
+/// 第二个窗格的直播放到了独立窗口里, 第一个窗格空着
+fn runtime_with_second_pane_popped() -> (Runtime<MainWindow>, LiveId, PaneId) {
+    let mut runtime = runtime();
+    let pane = runtime.state.panes.layout().panes()[1].id();
+    runtime.update(|window, tx| {
+        let live = Live::new(LiveId(1), 2, LiveSettings::default(), Task::idle());
+        window.panes.put(pane, live);
+        window.pop_out(pane, tx);
+    });
+
+    (runtime, LiveId(1), pane)
+}
+
+#[test]
+fn bringing_back_prefers_the_original_pane() {
+    let (mut runtime, live_id, pane) = runtime_with_second_pane_popped();
+    runtime.update(|window, _| window.bring_back(live_id));
+    assert_eq!(
+        runtime.state.panes.get(pane).map(|live| live.id),
+        Some(live_id)
+    );
+}
+
+#[test]
+fn bringing_back_uses_another_pane_when_the_original_is_taken() {
+    let (mut runtime, live_id, pane) = runtime_with_second_pane_popped();
+    runtime.update(|window, _| {
+        let live = Live::new(LiveId(2), 3, LiveSettings::default(), Task::idle());
+        window.panes.put(pane, live);
+        window.bring_back(live_id);
+    });
+    let first = first_pane(&runtime);
+    assert_eq!(
+        runtime.state.panes.get(first).map(|live| live.id),
+        Some(live_id)
+    );
+}

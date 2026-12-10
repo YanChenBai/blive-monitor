@@ -43,6 +43,9 @@ pub(super) struct Popout {
 
     /// 窗口左上角在桌面上的位置, 逻辑点; 和窗格交换时新窗口开在这里
     position: Option<(f64, f64)>,
+
+    /// 直播原来所在的窗格, 放回时它还空着就放回这里
+    origin: PaneId,
 }
 
 impl MainWindow {
@@ -62,7 +65,7 @@ impl MainWindow {
     pub(super) fn pop_out_at(&mut self, pane: PaneId, position: Option<(f64, f64)>, tx: &mut Tx) {
         // 独占的窗格被拿空时也会退出独占
         if let Some(live) = self.panes.take(pane) {
-            self.open_popout(live, position, tx);
+            self.open_popout(live, position, pane, tx);
         }
     }
 
@@ -91,12 +94,18 @@ impl MainWindow {
         // 关闭后还会调用 `popout_closed`, 那时已经找不到, 什么也不做
         popout.handle.close();
         if let Some(replaced) = self.panes.put(pane, popout.live) {
-            self.open_popout(replaced, popout.position, tx);
+            self.open_popout(replaced, popout.position, pane, tx);
         }
     }
 
-    /// 在新的独立窗口里播放 `live`
-    fn open_popout(&mut self, live: Live, position: Option<(f64, f64)>, tx: &mut Tx) {
+    /// 在新的独立窗口里播放 `live`, `origin` 是它原来所在的窗格
+    fn open_popout(
+        &mut self,
+        live: Live,
+        position: Option<(f64, f64)>,
+        origin: PaneId,
+        tx: &mut Tx,
+    ) {
         let title = live
             .room
             .as_ref()
@@ -118,6 +127,7 @@ impl MainWindow {
             handle,
             is_on_top: false,
             position,
+            origin,
         });
     }
 
@@ -140,9 +150,22 @@ impl MainWindow {
         self.panes.first_vacant().is_some()
     }
 
-    /// 把直播放回第一个空窗格, 然后关掉独立窗口; 没有空窗格时什么也不做
+    /// 把直播放回窗格, 然后关掉独立窗口
+    ///
+    /// 原来的窗格还在并且空着时放回原处, 否则放进第一个空窗格; 没有空窗格时什么也不做
     pub(super) fn bring_back(&mut self, live: LiveId) {
-        let Some(pane) = self.panes.first_vacant() else {
+        let Some(origin) = self
+            .popouts
+            .iter()
+            .find(|popout| popout.live.id == live)
+            .map(|popout| popout.origin)
+        else {
+            return;
+        };
+        let pane = Some(origin)
+            .filter(|pane| self.panes.is_vacant(*pane))
+            .or_else(|| self.panes.first_vacant());
+        let Some(pane) = pane else {
             return;
         };
         let Some(popout) = self.take_popout(live) else {
