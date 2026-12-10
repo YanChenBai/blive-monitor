@@ -14,10 +14,21 @@
 - Visual Studio 2022 的 C++ 生成工具
 - 带 D3D11 渲染接口的 `libmpv-2.dll`, 放到 `vendor/mpv/`
 
-Rust 版本由 `rust-toolchain.toml` 指定
+Rust 版本由 `rust-toolchain.toml` 指定。开发命令集中在 `justfile`，可以用 WinGet 安装 `just`。
 
-```sh
-cargo run
+```powershell
+winget install --id Casey.Just --exact
+```
+
+安装后打开新的终端，在仓库目录运行以下命令。
+
+```powershell
+just                          # 列出开发命令
+just run                      # 启动客户端
+just check                    # 运行提交前的检查
+just test-crate blm-layout    # 测试指定 crate
+just gallery                  # 打开组件示例
+just snap "gallery menu.png"  # 截取菜单场景
 ```
 
 ## 文档

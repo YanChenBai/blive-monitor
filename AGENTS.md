@@ -21,15 +21,13 @@ blm 是用 Rust, libmpv 和 [Rune](https://github.com/anomalyco/rune) 写的极�
 4. 完成 `docs/roadmap.md` 里的项目时, 在同一次提交里更新它
 5. 交付时说明: 做了什么, 怎么验证的, 哪些没有验证
 
-提交前必须通过:
+提交前运行以下检查。
 
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace
+```powershell
+just check
 ```
 
-开发中可以先用 `-p <crate>` 快速检查
+`just check` 依次运行整个工作区的格式检查、Clippy（所有目标和特性，警告视为错误）和测试。开发中可以用 `just test-crate <crate>` 测试单个 crate，也可以在 Cargo 命令中用 `-p <crate>` 缩小检查范围。
 
 ## 结构
 
