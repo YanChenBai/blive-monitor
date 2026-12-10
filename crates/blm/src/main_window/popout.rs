@@ -11,6 +11,8 @@ use super::{MainWindow, TITLEBAR_HEIGHT, controls, flyout, overlay_view, pane, r
 use crate::live::{Live, LiveId};
 use crate::panes::Zone;
 
+mod moving;
+
 /// 独立窗口标识的前缀, 后面是直播的标识
 const KEY_PREFIX: &str = "popout/";
 
@@ -46,6 +48,12 @@ pub(super) struct Popout {
 
     /// 直播原来所在的窗格, 放回时它还空着就放回这里
     origin: PaneId,
+
+    /// 窗口左上角在桌面上的位置, 物理像素; 移动窗口时用
+    pixels: Option<(i32, i32)>,
+
+    /// 正在拖标题栏时, 鼠标抓在窗口里的位置, 物理像素
+    grab: Option<(i32, i32)>,
 }
 
 impl MainWindow {
@@ -128,6 +136,8 @@ impl MainWindow {
             is_on_top: false,
             position,
             origin,
+            pixels: None,
+            grab: None,
         });
     }
 
@@ -140,6 +150,7 @@ impl MainWindow {
             .find(|popout| Some(popout.live.id) == live);
         if let Some(popout) = popout {
             popout.position = Some(placement.logical_position());
+            popout.pixels = Some(placement.position);
         }
 
         false
@@ -261,11 +272,18 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
 
     let (width, _) = cx.window_size();
     let reserved = (0.0, buttons_width() + MARGIN);
+    let live_id = live.id;
     let titlebar = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
-        .h(TITLEBAR_HEIGHT)
-        .window_drag();
-    let live_id = live.id;
+        .h(TITLEBAR_HEIGHT);
+    // 最大化时用系统的移动, 拖动会先还原窗口; 平时自己移动, 见 `moving`
+    let titlebar = if cx.is_maximized() {
+        titlebar.window_drag()
+    } else {
+        titlebar
+            .on_drag(move |window: &mut MainWindow, drag, _| window.drag_popout(live_id, drag))
+            .on_double_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized())
+    };
     let content = pane::live_layers(window, live, width, reserved)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         // 拖动画面放回主窗口的窗格; 拖标题栏仍是移动窗口
