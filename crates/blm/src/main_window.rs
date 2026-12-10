@@ -23,15 +23,15 @@ use blm_api::{LiveEvent, Room};
 use blm_layout::{Layout, LayoutError, PaneId, Preset};
 use blm_ui::{Glass, Origin, avatar, glass, theme};
 use rune::{
-    App, AppSpec, Color, Cx, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker, WindowHandle, el,
-    row, text,
+    App, AppSpec, Color, Cx, DragPayload, El, Key, KeyEvent, Titlebar, Transition, Tx, Waker,
+    WindowHandle, el, row, text,
 };
 
 pub(crate) use self::accounts::LoginResult;
 use self::composer::Composer;
 use self::controls::AutoHide;
 use self::flyout::Flyout;
-use self::popout::Popout;
+use self::popout::{Docking, Popout};
 use self::rearrange::Gesture;
 use self::rooms::{Page, Reflow};
 use self::search::{Purpose, Search};
@@ -709,7 +709,11 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .iter()
         .filter_map(|pane| pane::view(window, pane.id(), size));
 
+    // 独立窗口的画面可以拖回这里的窗格; 放下目标不接普通的点击, 不影响窗格的操作
     let page = controls::reveal_on_move(el().key("page").w_full().h_full())
+        .accepts_payload(|_: &MainWindow, payload: &DragPayload| payload.is::<Docking>())
+        .on_payload_hover(rearrange::dock_hover)
+        .on_payload_drop(rearrange::dock_drop)
         .children(panes)
         .children(divider::view(window, size))
         .children(rearrange::view(window, size))

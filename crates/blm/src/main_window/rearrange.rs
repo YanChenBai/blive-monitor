@@ -1,8 +1,14 @@
+use blm_api::Room;
 use blm_layout::{Layout, MAX_PANES, PaneId, Rect, Side};
 use blm_ui::{Glass, glass, theme};
-use rune::{Anim, Drag, El, Phase, Transition, Tx, col, row, text};
+use rune::{
+    Anim, Drag, DragPayload, El, PayloadHover, Phase, PointerEvent, Transition, Tx, col, el, row,
+    text,
+};
 
 use super::MainWindow;
+use super::popout::{self, Docking};
+use crate::live::LiveId;
 use crate::panes::Zone;
 
 /// 移动超过这么远才算拖动, 否则是点击
@@ -45,6 +51,17 @@ pub(super) enum Gesture {
         point: (f32, f32),
     },
 
+    /// 从独立窗口拖回来的直播
+    ///
+    /// 不在任何可以放下的位置时, 目标为空
+    Dock {
+        /// 独立窗口里的直播
+        live: LiveId,
+
+        /// 松手后放到哪个窗格的哪个位置
+        target: Option<(PaneId, Zone)>,
+    },
+
     /// 拖动分隔线越过空窗格, 松手后向这一侧扩大
     Merge {
         /// 要扩大的窗格
@@ -72,23 +89,31 @@ pub(super) fn handle_drag(window: &mut MainWindow, source: PaneId, drag: &Drag, 
             window.flyout.close();
             window.gesture = Some(Gesture::Move {
                 source,
-                target: target(window, source, point),
+                target: target(window, Some(source), point),
                 point,
             });
         }
         Phase::Up => {
             let gesture = window.gesture.take();
-            let Some(Gesture::Move {
-                target: Some((target, zone)),
-                ..
-            }) = gesture
-            else {
+            let Some(Gesture::Move { target, .. }) = gesture else {
                 return;
             };
             if drag.cancelled() {
                 return;
             }
 
+            // 拖到主窗口外面松手, 在那里打开独立窗口
+            if is_outside(window.size, drag.window_point()) {
+                let position = drag
+                    .screen_point()
+                    .map(|screen| popout::position_under(screen, tx.scale()));
+                window.pop_out_at(source, position, tx);
+                return;
+            }
+
+            let Some((target, zone)) = target else {
+                return;
+            };
             tx.animated();
             if let Err(error) = window.panes.drop_on(source, target, zone) {
                 tracing::warn!("移动窗格失败：{error}");
@@ -97,11 +122,67 @@ pub(super) fn handle_drag(window: &mut MainWindow, source: PaneId, drag: &Drag, 
     }
 }
 
+/// 独立窗口的画面拖到窗格页上: 标出会放到哪里
+pub(super) fn dock_hover(window: &mut MainWindow, hover: &PayloadHover, tx: &mut Tx) {
+    let Some(&Docking(live)) = hover.downcast_ref::<Docking>() else {
+        return;
+    };
+
+    if hover.left() {
+        if matches!(window.gesture, Some(Gesture::Dock { .. })) {
+            window.gesture = None;
+        }
+        return;
+    }
+
+    let Some(point) = hover.point() else {
+        return;
+    };
+    let target = dock_target(window, point);
+    // 拖动中默认不做动画, 这里让预览在各个位置之间平滑移动
+    tx.animated();
+    window.gesture = Some(Gesture::Dock { live, target });
+}
+
+/// 独立窗口的画面在窗格页上松手: 放回窗格
+pub(super) fn dock_drop(
+    window: &mut MainWindow,
+    payload: &DragPayload,
+    point: PointerEvent,
+    tx: &mut Tx,
+) {
+    window.gesture = None;
+    let Some(&Docking(live)) = payload.downcast_ref::<Docking>() else {
+        return;
+    };
+    let Some((pane, zone)) = dock_target(window, point) else {
+        return;
+    };
+
+    tx.animated();
+    window.dock(live, pane, zone, tx);
+}
+
+/// 独立窗口的画面拖到窗格页 `point` 处时放到哪里; 独占时其他窗格看不见, 不能放
+fn dock_target(window: &MainWindow, point: PointerEvent) -> Option<(PaneId, Zone)> {
+    if window.panes.solo().is_some() {
+        return None;
+    }
+
+    target(window, None, window.page_point([point.x, point.y]))
+}
+
 /// 鼠标下面可以放下的位置, `point` 是占窗格页宽高的比例
-fn target(window: &MainWindow, source: PaneId, point: (f32, f32)) -> Option<(PaneId, Zone)> {
+///
+/// `source` 是正在拖的窗格, 放回它自己没有意义; 从独立窗口拖来时为空
+fn target(
+    window: &MainWindow,
+    source: Option<PaneId>,
+    point: (f32, f32),
+) -> Option<(PaneId, Zone)> {
     let layout = window.panes.layout();
     let (pane, rect) = pane_at(layout, point)?;
-    if pane == source {
+    if Some(pane) == source {
         return None;
     }
 
@@ -149,7 +230,7 @@ fn zone_at(rect: Rect, (x, y): (f32, f32)) -> Zone {
 pub(super) fn view(window: &MainWindow, size: (f32, f32)) -> Option<El> {
     let layout = window.panes.layout();
     let (rect, label) = match window.gesture? {
-        Gesture::Move { target, .. } => {
+        Gesture::Move { target, .. } | Gesture::Dock { target, .. } => {
             let (pane, zone) = target?;
             let rect = layout.rect(pane)?;
             match zone {
@@ -215,10 +296,22 @@ pub(super) fn dragged_view(window: &MainWindow, size: (f32, f32)) -> Option<El> 
     } else {
         row().pin(Some(x + POINTER_GAP), top, None, None)
     };
+    let element = element.key("dragged").frame_motion(Anim::INSTANT);
 
+    Some(label(window, room, element))
+}
+
+/// 从独立窗口拖出画面时跟着鼠标的主播头像和名字
+pub(super) fn dragged_label(window: &MainWindow, live: LiveId) -> El {
+    match window.live(live).and_then(|live| live.room.as_ref()) {
+        Some(room) => label(window, room, row()),
+        None => el(),
+    }
+}
+
+/// 在 `element` 里放主播头像和名字, 做成玻璃小条
+fn label(window: &MainWindow, room: &Room, element: El) -> El {
     let element = element
-        .key("dragged")
-        .frame_motion(Anim::INSTANT)
         .center_y()
         .gap(8.0)
         .pl(6.0)
@@ -233,7 +326,12 @@ pub(super) fn dragged_view(window: &MainWindow, size: (f32, f32)) -> Option<El> 
                 .nowrap(),
         );
 
-    Some(glass(element, Glass::Regular))
+    glass(element, Glass::Regular)
+}
+
+/// 窗口里的点 `[x, y]` 是否在宽高为 `size` 的窗口外面
+fn is_outside(size: (f32, f32), [x, y]: [f32; 2]) -> bool {
+    x < 0.0 || y < 0.0 || x > size.0 || y > size.1
 }
 
 /// 矩形靠某一侧的一半
@@ -287,5 +385,20 @@ mod tests {
     #[test]
     fn corner_uses_the_nearer_edge() {
         assert_eq!(zone_at(RECT, (0.51, 0.1)), Zone::Edge(Side::Left));
+    }
+
+    #[test]
+    fn point_inside_the_window_is_not_outside() {
+        assert!(!is_outside((800.0, 600.0), [400.0, 300.0]));
+    }
+
+    #[test]
+    fn point_past_any_edge_is_outside() {
+        let points = [[-1.0, 300.0], [801.0, 300.0], [400.0, -1.0], [400.0, 601.0]];
+        assert!(
+            points
+                .iter()
+                .all(|point| is_outside((800.0, 600.0), *point))
+        );
     }
 }

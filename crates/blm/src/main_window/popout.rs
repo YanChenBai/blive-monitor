@@ -1,13 +1,15 @@
 //! 独立窗口: 把直播从窗格里拿出来, 放到单独的无边框窗口里播放
 //!
-//! 直播离开窗格, 窗格空出来可以放别的; 有空窗格时可以放回去, 关掉窗口就停止播放
+//! 直播离开窗格, 窗格空出来可以放别的; 有空窗格时可以放回去, 关掉窗口就停止播放;
+//! 把窗格拖出主窗口会打开独立窗口, 把独立窗口的画面拖回窗格上会放回去
 
 use blm_layout::PaneId;
 use blm_ui::{capsule, disabled, icon_button, icons, selected, theme};
-use rune::{Color, Cx, El, SharedWindowSpec, Titlebar, Tx, WindowHandle, el};
+use rune::{Color, Cx, El, SharedWindowSpec, Titlebar, Tx, WindowHandle, WindowPlacement, el};
 
-use super::{MainWindow, TITLEBAR_HEIGHT, controls, flyout, overlay_view, pane};
+use super::{MainWindow, TITLEBAR_HEIGHT, controls, flyout, overlay_view, pane, rearrange};
 use crate::live::{Live, LiveId};
+use crate::panes::Zone;
 
 /// 独立窗口标识的前缀, 后面是直播的标识
 const KEY_PREFIX: &str = "popout/";
@@ -24,6 +26,10 @@ const MARGIN: f32 = 8.0;
 /// 右上角胶囊里按钮的数量: 置顶, 放回窗格, 最小化, 最大化, 关闭
 const BUTTONS: f32 = 5.0;
 
+/// 从独立窗口里拖出来的直播, 放到主窗口的窗格上就放回去
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Docking(pub(super) LiveId);
+
 /// 一个打开着的独立窗口
 pub(super) struct Popout {
     /// 窗口里播放的直播, 不在任何窗格里
@@ -34,6 +40,9 @@ pub(super) struct Popout {
 
     /// 窗口是否置顶
     is_on_top: bool,
+
+    /// 窗口左上角在桌面上的位置, 逻辑点; 和窗格交换时新窗口开在这里
+    position: Option<(f64, f64)>,
 }
 
 impl MainWindow {
@@ -44,10 +53,50 @@ impl MainWindow {
 
     /// 把窗格里的直播拿出来, 放到独立窗口里, 窗格变空
     pub(super) fn pop_out(&mut self, pane: PaneId, tx: &mut Tx) {
-        let Some(live) = self.panes.take(pane) else {
+        self.pop_out_at(pane, None, tx);
+    }
+
+    /// 同 [`Self::pop_out`], 窗口开在 `position`, 为空时由系统决定
+    ///
+    /// `position` 是窗口左上角在桌面上的位置, 逻辑点
+    pub(super) fn pop_out_at(&mut self, pane: PaneId, position: Option<(f64, f64)>, tx: &mut Tx) {
+        // 独占的窗格被拿空时也会退出独占
+        if let Some(live) = self.panes.take(pane) {
+            self.open_popout(live, position, tx);
+        }
+    }
+
+    /// 把独立窗口里的直播放到窗格的某个位置, 关掉独立窗口
+    ///
+    /// 放到有直播的窗格中间时两者交换: 原来的直播换到新的独立窗口, 开在原来的位置
+    pub(super) fn dock(&mut self, live: LiveId, target: PaneId, zone: Zone, tx: &mut Tx) {
+        if !self.is_popped(live) {
+            return;
+        }
+
+        let pane = match zone {
+            Zone::Center => target,
+            Zone::Edge(side) => match self.panes.split(target, side) {
+                Ok(pane) => pane,
+                Err(error) => {
+                    tracing::warn!("放回窗格失败：{error}");
+                    return;
+                }
+            },
+        };
+        let Some(popout) = self.take_popout(live) else {
             return;
         };
 
+        // 关闭后还会调用 `popout_closed`, 那时已经找不到, 什么也不做
+        popout.handle.close();
+        if let Some(replaced) = self.panes.put(pane, popout.live) {
+            self.open_popout(replaced, popout.position, tx);
+        }
+    }
+
+    /// 在新的独立窗口里播放 `live`
+    fn open_popout(&mut self, live: Live, position: Option<(f64, f64)>, tx: &mut Tx) {
         let title = live
             .room
             .as_ref()
@@ -55,19 +104,35 @@ impl MainWindow {
         let spec = SharedWindowSpec::new(window_key(live.id), title, SIZE, view)
             .min_size(MIN_SIZE)
             .titlebar(Titlebar::new(TITLEBAR_HEIGHT).controls(false))
+            .on_placement(MainWindow::popout_moved)
             .on_open_failed(MainWindow::popout_failed)
             .on_close(MainWindow::popout_closed);
+        let spec = match position {
+            Some(position) => spec.logical_position(position),
+            None => spec,
+        };
         let handle = tx.open_shared_window(spec);
 
-        // 独占的窗格空了, 独占没有意义
-        if self.panes.solo() == Some(pane) {
-            self.panes.leave_solo();
-        }
         self.popouts.push(Popout {
             live,
             handle,
             is_on_top: false,
+            position,
         });
+    }
+
+    /// 记住独立窗口移到了哪里, 界面不用变
+    fn popout_moved(&mut self, placement: WindowPlacement, tx: &mut Tx) -> bool {
+        let live = tx.window_key().and_then(live_of);
+        let popout = self
+            .popouts
+            .iter_mut()
+            .find(|popout| Some(popout.live.id) == live);
+        if let Some(popout) = popout {
+            popout.position = Some(placement.logical_position());
+        }
+
+        false
     }
 
     /// 有空窗格时可以放回去
@@ -140,6 +205,17 @@ fn window_key(live: LiveId) -> String {
     format!("{KEY_PREFIX}{}", live.0)
 }
 
+/// 窗格拖到主窗口外 `screen` 处松手时, 新窗口左上角的位置, 逻辑点
+///
+/// `screen` 是物理像素, `scale` 是主窗口的缩放; 鼠标落在新窗口标题栏的中间, 松手后可以接着拖
+pub(super) fn position_under(screen: (i32, i32), scale: f32) -> (f64, f64) {
+    let scale = if scale > 0.0 { f64::from(scale) } else { 1.0 };
+    let x = f64::from(screen.0) / scale - f64::from(SIZE.0) / 2.0;
+    let y = f64::from(screen.1) / scale - f64::from(TITLEBAR_HEIGHT) / 2.0;
+
+    (x, y)
+}
+
 /// 从窗口的标识里取出直播的标识
 fn live_of(key: &str) -> Option<LiveId> {
     key.strip_prefix(KEY_PREFIX)?.parse().ok().map(LiveId)
@@ -166,8 +242,12 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(TITLEBAR_HEIGHT)
         .window_drag();
+    let live_id = live.id;
     let content = pane::live_layers(window, live, width, reserved)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        // 拖动画面放回主窗口的窗格; 拖标题栏仍是移动窗口
+        .drag_payload(Docking(live_id))
+        .drag_preview(move |window: &MainWindow| rearrange::dragged_label(window, live_id))
         .on_double_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized())
         .child(titlebar)
         .child(buttons(window, popout, cx.is_maximized()));
@@ -242,6 +322,16 @@ mod tests {
     #[test]
     fn other_window_keys_have_no_live() {
         assert_eq!(live_of("main"), None);
+    }
+
+    #[test]
+    fn popout_opens_with_its_titlebar_under_the_pointer() {
+        let (x, y) = position_under((2000, 1000), 2.0);
+        let center = (
+            x + f64::from(SIZE.0) / 2.0,
+            y + f64::from(TITLEBAR_HEIGHT) / 2.0,
+        );
+        assert_eq!(center, (1000.0, 500.0));
     }
 
     #[test]

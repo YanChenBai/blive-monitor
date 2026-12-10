@@ -4,6 +4,7 @@ use super::*;
 use crate::accounts::tests::{account, credential};
 use crate::library::tests::room;
 use crate::live::LiveSettings;
+use crate::panes::Zone;
 
 /// 没有直播的默认窗口
 fn runtime() -> Runtime<MainWindow> {
@@ -665,4 +666,70 @@ fn wheel_on_a_live_shows_the_volume_hint() {
     let mut runtime = runtime_with_room();
     wheel_on_first_live(&mut runtime, -120.0);
     assert!(runtime.find("volume-hint").is_some());
+}
+
+#[test]
+fn dragging_a_pane_out_of_the_window_pops_it_out() {
+    let mut runtime = runtime_with_room();
+    let live_id = first_live(&runtime);
+    drag(&mut runtime, (300.0, 200.0), (-60.0, 200.0));
+    assert!(runtime.state.is_popped(live_id));
+}
+
+#[test]
+fn dragging_a_pane_inside_the_window_does_not_pop_it_out() {
+    let mut runtime = runtime_with_room();
+    drag(&mut runtime, (300.0, 200.0), (900.0, 200.0));
+    assert!(runtime.state.popouts.is_empty());
+}
+
+#[test]
+fn docking_into_an_empty_pane_moves_the_live_there() {
+    let (mut runtime, live_id) = runtime_with_popout();
+    let pane = first_pane(&runtime);
+    runtime.update(|window, tx| window.dock(live_id, pane, Zone::Center, tx));
+    assert_eq!(
+        runtime.state.panes.get(pane).map(|live| live.id),
+        Some(live_id)
+    );
+}
+
+#[test]
+fn docking_closes_the_popout() {
+    let (mut runtime, live_id) = runtime_with_popout();
+    let pane = first_pane(&runtime);
+    runtime.update(|window, tx| window.dock(live_id, pane, Zone::Center, tx));
+    assert!(runtime.state.popouts.is_empty());
+}
+
+/// 第一个窗格的直播在独立窗口里, 第二个窗格放着另一个直播
+fn runtime_with_popout_and_second_live() -> (Runtime<MainWindow>, LiveId, PaneId) {
+    let (mut runtime, live_id) = runtime_with_popout();
+    let pane = runtime.state.panes.layout().panes()[1].id();
+    runtime.update(|window, _| {
+        let live = Live::new(LiveId(1), 2, LiveSettings::default(), Task::idle());
+        window.panes.put(pane, live);
+    });
+
+    (runtime, live_id, pane)
+}
+
+#[test]
+fn docking_on_a_playing_pane_swaps_the_two_lives() {
+    let (mut runtime, live_id, pane) = runtime_with_popout_and_second_live();
+    runtime.update(|window, tx| window.dock(live_id, pane, Zone::Center, tx));
+
+    let in_pane = runtime.state.panes.get(pane).map(|live| live.id);
+    assert!(in_pane == Some(live_id) && runtime.state.is_popped(LiveId(1)));
+}
+
+#[test]
+fn docking_on_an_edge_splits_the_pane() {
+    let (mut runtime, live_id, pane) = runtime_with_popout_and_second_live();
+    let before = runtime.state.panes.layout().panes().len();
+    runtime
+        .update(|window, tx| window.dock(live_id, pane, Zone::Edge(blm_layout::Side::Right), tx));
+
+    let after = runtime.state.panes.layout().panes().len();
+    assert!(after == before + 1 && !runtime.state.is_popped(LiveId(1)));
 }
