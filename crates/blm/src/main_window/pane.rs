@@ -126,9 +126,12 @@ fn empty_view(pane: PaneId) -> El {
 /// 有直播的窗格, 包括画面上的所有控件
 fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame, page_width: f32) -> El {
     let reserved = if window.is_near_top {
-        covered_by_caption(frame, page_width)
+        (
+            covered_by_pages(frame),
+            covered_by_caption(frame, page_width),
+        )
     } else {
-        0.0
+        (0.0, 0.0)
     };
 
     let picture = live.surface().map(|surface| {
@@ -175,6 +178,17 @@ pub(super) fn hover_group(pane: PaneId) -> String {
     format!("pane/{pane:?}")
 }
 
+/// 左上角的换页胶囊盖住窗格顶部多宽, 从窗格左边缘算到胶囊右边缘
+///
+/// 不在第一行, 或者在胶囊右边时为 0
+fn covered_by_pages(frame: Frame) -> f32 {
+    if frame.y >= 1.0 {
+        return 0.0;
+    }
+
+    (caption::pages_right() - frame.x).clamp(0.0, frame.width)
+}
+
 /// 顶部胶囊盖住窗格顶部多宽, 从胶囊左边缘算到窗格右边缘
 ///
 /// 名字从左往右排, 所以只要右边让出这么多; 不在第一行或者横向没有重叠时为 0
@@ -190,8 +204,8 @@ fn covered_by_caption(frame: Frame, page_width: f32) -> f32 {
 
 /// 顶部的主播头像, 名字和标题, 鼠标在窗格上时显示
 ///
-/// `reserved` 是右边给顶部胶囊让出的宽度
-fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
+/// `reserved` 是左右两边给顶部胶囊让出的宽度
+fn info_view(window: &MainWindow, live: &Live, (left, right): (f32, f32)) -> El {
     let Some(room) = &live.room else {
         return el();
     };
@@ -201,8 +215,8 @@ fn info_view(window: &MainWindow, live: &Live, reserved: f32) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .center_y()
         .gap(8.0)
-        .pl(10.0)
-        .pr(10.0 + reserved)
+        .pl(10.0 + left)
+        .pr(10.0 + right)
         .pt(8.0)
         .pb(20.0)
         .gradient(Color::BLACK.alpha(SHADE), Color::TRANSPARENT)

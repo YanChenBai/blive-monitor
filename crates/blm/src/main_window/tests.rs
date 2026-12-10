@@ -427,3 +427,57 @@ fn choosing_another_account_is_remembered_for_the_room() {
         Some(other)
     );
 }
+
+/// 打开直播间页的窗口
+fn runtime_on_rooms() -> Runtime<MainWindow> {
+    let mut runtime = runtime();
+    runtime.state.library.insert(room(1, "甲"));
+    runtime.state.show_page(Page::Rooms);
+    runtime.frame(0.0);
+
+    runtime
+}
+
+#[test]
+fn room_page_lists_added_rooms() {
+    let runtime = runtime_on_rooms();
+    assert!(runtime.find("rooms/1").is_some());
+}
+
+#[test]
+fn escape_leaves_the_room_page() {
+    let mut runtime = runtime_on_rooms();
+    let escape = KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    };
+    runtime.update_if(|window, tx| window.handle_key(&escape, tx));
+    assert_eq!(runtime.state.page, Page::Panes);
+}
+
+/// 直播间页盖住窗格, 点空白处不会打开窗格的搜索
+#[test]
+fn clicks_on_the_room_page_do_not_reach_the_panes() {
+    let mut runtime = runtime_on_rooms();
+    runtime.pointer_down(100.0, 600.0);
+    runtime.pointer_up(100.0, 600.0);
+    runtime.frame(0.0);
+    assert_eq!(runtime.state.overlay, None);
+}
+
+#[test]
+fn removed_room_leaves_the_room_page() {
+    let mut runtime = runtime_on_rooms();
+    runtime.update(|window, tx| window.remove_room(1, tx));
+    runtime.frame(0.0);
+    assert!(runtime.find("rooms/1").is_none());
+}
+
+/// 删除按钮在卡片里面, 点它只删除, 不会同时在窗格里播放
+#[test]
+fn removing_from_a_card_does_not_play_it() {
+    let mut runtime = runtime_on_rooms();
+    runtime.click("rooms/1/remove");
+    runtime.frame(0.0);
+    assert!(runtime.state.library.find(1).is_none() && runtime.state.page == Page::Rooms);
+}

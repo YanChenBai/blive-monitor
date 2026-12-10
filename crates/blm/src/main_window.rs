@@ -9,6 +9,7 @@ mod menus;
 mod mixer;
 mod pane;
 mod rearrange;
+mod rooms;
 mod search;
 mod senders;
 mod session;
@@ -28,6 +29,7 @@ use self::composer::Composer;
 use self::controls::AutoHide;
 use self::flyout::Flyout;
 use self::rearrange::Gesture;
+use self::rooms::Page;
 use self::search::{Purpose, Search};
 use crate::accounts::{AccountId, Accounts};
 use crate::background::{Message, Services, Task};
@@ -160,6 +162,9 @@ struct MainWindow {
     /// 鼠标靠近窗口顶部, 显示窗口按钮
     is_near_top: bool,
 
+    /// 正在看的页面
+    page: Page,
+
     /// 鼠标所在的窗格
     hovered: Option<PaneId>,
 
@@ -285,6 +290,7 @@ impl MainWindow {
             auto_hide: AutoHide::default(),
             gesture: None,
             is_near_top: false,
+            page: Page::Panes,
             hovered: None,
             next_tick: 0.0,
             notice: None,
@@ -379,9 +385,15 @@ impl MainWindow {
                         pictures.receive(url, result);
                     }
                 }
-                Message::Rooms(Ok(rooms)) => self.receive_rooms(rooms),
+                Message::Rooms(Ok(rooms)) => {
+                    self.rooms_request = None;
+                    self.receive_rooms(rooms);
+                }
                 // 只影响列表里的开播标记, 播放时会再查询
-                Message::Rooms(Err(error)) => tracing::warn!("查询开播状态失败：{error}"),
+                Message::Rooms(Err(error)) => {
+                    self.rooms_request = None;
+                    tracing::warn!("查询开播状态失败：{error}");
+                }
                 Message::Login(id, result) => self.receive_login(id, result, tx),
                 Message::AccountChecked(id, result) => self.receive_account_check(id, result),
                 Message::DanmakuLimit(room_id, result) => self.receive_limit(room_id, result),
@@ -433,6 +445,11 @@ impl MainWindow {
             }
         }
         self.library.update(rooms);
+
+        // 开播后封面可能换了
+        if self.page == Page::Rooms {
+            self.request_covers();
+        }
     }
 
     /// 主播头像, 还没有下载好时显示名字的第一个字
@@ -471,7 +488,7 @@ impl MainWindow {
     fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         match event.key {
             // 鼠标在哪个窗格上就给哪个直播间发
-            Key::Enter if self.overlay.is_none() => {
+            Key::Enter if self.overlay.is_none() && self.page == Page::Panes => {
                 let Some(pane) = self.hovered else {
                     return false;
                 };
@@ -480,6 +497,10 @@ impl MainWindow {
             }
             Key::Command('k') => {
                 self.open_search(Purpose::Add(None));
+                true
+            }
+            Key::Escape if self.overlay.is_none() && self.page == Page::Rooms => {
+                self.show_page(Page::Panes);
                 true
             }
             Key::Escape if self.panes.solo().is_some() => {
@@ -644,6 +665,7 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
             window.size = (width, height);
         })
         .child(page)
+        .children(rooms::view(window))
         .child(caption::view(window, cx.is_maximized()))
         .children(flyout::view(window))
         .children(overlay_view(window))
