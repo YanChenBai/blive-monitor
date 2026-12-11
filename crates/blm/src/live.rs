@@ -356,6 +356,11 @@ impl Live {
             }
         }
 
+        // 有新画面时要重画, 见 `Player::take_new_frame`
+        if self.player.as_mut().is_some_and(Player::take_new_frame) {
+            has_changed = true;
+        }
+
         has_changed
     }
 
