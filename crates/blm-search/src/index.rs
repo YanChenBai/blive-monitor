@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::phonetic::PhoneticText;
+use crate::phonetic::{PhoneticText, SearchScratch};
 use crate::{Target, parse_target};
 
 /// 一个可搜索条目的字段和直播状态
@@ -55,12 +55,30 @@ impl<K> Index<K> {
     /// 空查询返回全部条目, 直播中的在前, 各组内保持插入顺序
     pub fn search(&self, query: &str) -> Vec<&K> {
         let terms: Vec<_> = query.split_whitespace().map(Term::new).collect();
+        if terms.is_empty() {
+            let mut ordered = Vec::with_capacity(self.entries.len());
+            ordered.extend(
+                self.entries
+                    .iter()
+                    .filter(|entry| entry.is_live)
+                    .map(|entry| &entry.key),
+            );
+            ordered.extend(
+                self.entries
+                    .iter()
+                    .filter(|entry| !entry.is_live)
+                    .map(|entry| &entry.key),
+            );
+            return ordered;
+        }
+
+        let mut scratch = SearchScratch::new();
         let mut matches: Vec<_> = self
             .entries
             .iter()
             .enumerate()
             .filter_map(|(position, entry)| {
-                let (kind, field) = entry.score(&terms)?;
+                let (kind, field) = entry.score(&terms, &mut scratch)?;
                 Some(((kind, !entry.is_live, field, position), &entry.key))
             })
             .collect();
@@ -111,17 +129,21 @@ struct Entry<K> {
 
 impl<K> Entry<K> {
     /// 所有词都命中时返回排序依据, 越小越靠前
-    fn score(&self, terms: &[Term<'_>]) -> Option<(MatchKind, usize)> {
+    fn score(&self, terms: &[Term<'_>], scratch: &mut SearchScratch) -> Option<(MatchKind, usize)> {
         // 多词查询按最弱的命中排序, 避免一个强命中掩盖其他词的匹配质量
         terms
             .iter()
             .try_fold((MatchKind::Identifier, 0), |weakest, term| {
-                Some(weakest.max(self.match_term(term)?))
+                Some(weakest.max(self.match_term(term, scratch)?))
             })
     }
 
     /// 一个词最好的命中方式, 以及命中的是第几段文字
-    fn match_term(&self, term: &Term<'_>) -> Option<(MatchKind, usize)> {
+    fn match_term(
+        &self,
+        term: &Term<'_>,
+        scratch: &mut SearchScratch,
+    ) -> Option<(MatchKind, usize)> {
         if self
             .identifiers
             .iter()
@@ -146,7 +168,7 @@ impl<K> Entry<K> {
         contained.or_else(|| {
             self.texts
                 .iter()
-                .position(|candidate| candidate.phonetic.matches(text))
+                .position(|candidate| candidate.phonetic.matches(text, scratch))
                 .map(|field| (MatchKind::Phonetic, field))
         })
     }
