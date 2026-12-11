@@ -52,8 +52,7 @@ impl Layout {
     /// 判断指定窗格能否向这一侧扩大
     pub fn can_grow(&self, pane: PaneId, side: Side, is_empty: impl Fn(PaneId) -> bool) -> bool {
         self.pane(pane)
-            .and_then(|pane| self.grow_plan(pane.area, side, is_empty))
-            .is_ok()
+            .is_ok_and(|pane| self.has_aligned_neighbors(pane.area, side, &is_empty))
     }
 
     /// 删除调用方确认已清空的窗格, 由相邻窗格补齐
@@ -92,8 +91,11 @@ impl Layout {
     /// 判断删除该窗格后, 相邻窗格能否补齐空缺
     #[must_use]
     pub fn can_remove(&self, pane: PaneId) -> bool {
-        self.pane(pane)
-            .is_ok_and(|pane| self.fill_plan(pane.area).is_some())
+        self.pane(pane).is_ok_and(|pane| {
+            FILL_SIDES
+                .into_iter()
+                .any(|side| self.has_aligned_neighbors(pane.area, side, |_| true))
+        })
     }
 
     /// 计算扩大时要占用的邻格
@@ -166,6 +168,41 @@ impl Layout {
 
         // 布局铺满, 所以只要存在邻格且没有跨过边缘, 邻格就完整覆盖这一侧
         (!neighbors.is_empty()).then_some(neighbors)
+    }
+
+    /// 无分配地检查 `area` 某一侧是否存在整齐铺满且全部满足 `allow` 的邻格
+    fn has_aligned_neighbors(
+        &self,
+        area: Area,
+        side: Side,
+        allow: impl Fn(PaneId) -> bool,
+    ) -> bool {
+        let axis = side.axis();
+        let perpendicular = axis.perpendicular();
+        let target = area.range(axis);
+        let edge = area.range(perpendicular);
+        let mut found = false;
+
+        for pane in &self.panes {
+            let range = pane.area.range(axis);
+            let touches = if side.is_forward() {
+                range.start == target.end
+            } else {
+                range.end == target.start
+            };
+            let span = pane.area.range(perpendicular);
+            if !touches || span.end <= edge.start || edge.end <= span.start {
+                continue;
+            }
+
+            if span.start < edge.start || span.end > edge.end || !allow(pane.id) {
+                return false;
+            }
+
+            found = true;
+        }
+
+        found
     }
 
     /// 去掉没有窗格使用的分隔线, 把两侧的轨道合并
