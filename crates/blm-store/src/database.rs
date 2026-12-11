@@ -166,8 +166,9 @@ fn initialize(connection: &mut Connection) -> Result<(), StoreError> {
         return Err(newer_version(version));
     }
 
+    // WAL 模式下 NORMAL 保证进程崩溃安全且避免每次提交都整盘刷写; 删密文时由 truncate_wal 显式落盘
     connection
-        .execute_batch("PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;")
+        .execute_batch("PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;")
         .map_err(|source| database_error("设置数据库写入策略", source))?;
 
     if version < SCHEMA_VERSION {

@@ -2,8 +2,8 @@
 //!
 //! 文件名是名字的散列, 不会把地址等内容写进文件名
 
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -17,6 +17,9 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// 写到一半的文件的扩展名, 写完后改成正式的名字
 const PARTIAL_EXTENSION: &str = "partial";
+
+/// 距离上次更新修改时间超过这个间隔才回写, 避免每次命中缓存都触发磁盘元数据写入
+const TOUCH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// 一个目录里的文件缓存
 ///
@@ -45,8 +48,8 @@ impl FileCache {
     /// 文件存在但读不出来时返回 [`StoreError::Io`]
     pub fn read(&self, name: &str) -> Result<Option<Vec<u8>>, StoreError> {
         let path = self.path(name);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(source) => {
                 return Err(StoreError::Io {
@@ -56,11 +59,33 @@ impl FileCache {
             }
         };
 
-        // 只影响清理的先后, 改不了 (例如文件只读) 时照样返回内容
-        let _ = fs::File::options()
-            .write(true)
-            .open(&path)
-            .and_then(|file| file.set_modified(SystemTime::now()));
+        let metadata = file.metadata().ok();
+        let capacity = metadata
+            .as_ref()
+            .and_then(|meta| usize::try_from(meta.len()).ok())
+            .unwrap_or(0);
+        let mut bytes = Vec::with_capacity(capacity);
+        file.read_to_end(&mut bytes)
+            .map_err(|source| StoreError::Io {
+                operation: "读取缓存文件",
+                source,
+            })?;
+        drop(file);
+
+        let now = SystemTime::now();
+        let needs_touch = metadata
+            .and_then(|meta| meta.modified().ok())
+            .is_some_and(|modified| {
+                now.duration_since(modified)
+                    .is_ok_and(|age| age >= TOUCH_INTERVAL)
+            });
+        if needs_touch {
+            // 只影响清理的先后, 改不了 (例如文件只读) 时照样返回内容
+            let _ = File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(now));
+        }
 
         Ok(Some(bytes))
     }
@@ -73,17 +98,26 @@ impl FileCache {
     ///
     /// 创建目录, 写入或改名失败时返回 [`StoreError::Io`]
     pub fn write(&self, name: &str, bytes: &[u8]) -> Result<(), StoreError> {
-        fs::create_dir_all(&self.directory).map_err(|source| StoreError::Io {
-            operation: "创建缓存目录",
-            source,
-        })?;
-
         let path = self.path(name);
         let partial = path.with_extension(PARTIAL_EXTENSION);
-        fs::write(&partial, bytes).map_err(|source| StoreError::Io {
-            operation: "写入缓存文件",
-            source,
-        })?;
+        if let Err(source) = fs::write(&partial, bytes) {
+            if source.kind() != ErrorKind::NotFound {
+                return Err(StoreError::Io {
+                    operation: "写入缓存文件",
+                    source,
+                });
+            }
+
+            fs::create_dir_all(&self.directory).map_err(|source| StoreError::Io {
+                operation: "创建缓存目录",
+                source,
+            })?;
+            fs::write(&partial, bytes).map_err(|source| StoreError::Io {
+                operation: "写入缓存文件",
+                source,
+            })?;
+        }
+
         fs::rename(&partial, &path).map_err(|source| StoreError::Io {
             operation: "保存缓存文件",
             source,
@@ -110,17 +144,16 @@ impl FileCache {
         };
 
         let now = SystemTime::now();
-        let is_stale = |path: &Path| {
-            let modified = fs::metadata(path).and_then(|metadata| metadata.modified());
-            modified
-                .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age > max_age))
-        };
-
         let removed = entries
             .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| is_stale(path))
-            .filter(|path| fs::remove_file(path).is_ok())
+            .filter(|entry| {
+                // Windows 上 `DirEntry::metadata` 直接复用目录遍历结果, 不再额外查询文件系统
+                let modified = entry.metadata().and_then(|metadata| metadata.modified());
+                modified.is_ok_and(|modified| {
+                    now.duration_since(modified).is_ok_and(|age| age > max_age)
+                })
+            })
+            .filter(|entry| fs::remove_file(entry.path()).is_ok())
             .count();
 
         Ok(removed)
@@ -181,7 +214,7 @@ mod tests {
         let cache = FileCache::new(directory.path());
         cache.write("old", b"1").unwrap();
         let old = SystemTime::now() - DAY * 40;
-        fs::File::options()
+        File::options()
             .write(true)
             .open(cache.path("old"))
             .unwrap()

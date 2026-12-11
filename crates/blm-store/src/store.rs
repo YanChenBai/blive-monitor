@@ -40,13 +40,9 @@ impl Store {
     pub fn load<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>, StoreError> {
         validate_name(name)?;
         let value: Option<String> = self.database.run("读取 JSON 文档", |connection| {
-            connection
-                .query_row(
-                    "SELECT value FROM documents WHERE name = ?1",
-                    [name],
-                    |row| row.get(0),
-                )
-                .optional()
+            let mut statement =
+                connection.prepare_cached("SELECT value FROM documents WHERE name = ?1")?;
+            statement.query_row([name], |row| row.get(0)).optional()
         })?;
 
         value
@@ -64,11 +60,11 @@ impl Store {
         let value = serde_json::to_string(value).map_err(StoreError::Encode)?;
 
         self.database.run("保存 JSON 文档", |connection| {
-            connection.execute(
+            let mut statement = connection.prepare_cached(
                 "INSERT INTO documents (name, value) VALUES (?1, ?2)
                  ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-                (name, &value),
             )?;
+            statement.execute((name, &value))?;
 
             Ok(())
         })
@@ -83,7 +79,9 @@ impl Store {
         validate_name(name)?;
 
         self.database.run("删除 JSON 文档", |connection| {
-            connection.execute("DELETE FROM documents WHERE name = ?1", [name])?;
+            let mut statement =
+                connection.prepare_cached("DELETE FROM documents WHERE name = ?1")?;
+            statement.execute([name])?;
 
             Ok(())
         })
@@ -99,11 +97,11 @@ impl Store {
         let ciphertext = secret::encrypt(secret)?;
 
         self.database.run("保存密文", |connection| {
-            connection.execute(
+            let mut statement = connection.prepare_cached(
                 "INSERT INTO secrets (name, value) VALUES (?1, ?2)
                  ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-                (name, &ciphertext),
             )?;
+            statement.execute((name, &ciphertext))?;
 
             Ok(())
         })
@@ -117,11 +115,9 @@ impl Store {
     pub fn load_secret(&self, name: &str) -> Result<Option<Secret>, StoreError> {
         validate_name(name)?;
         let ciphertext: Option<Vec<u8>> = self.database.run("读取密文", |connection| {
-            connection
-                .query_row("SELECT value FROM secrets WHERE name = ?1", [name], |row| {
-                    row.get(0)
-                })
-                .optional()
+            let mut statement =
+                connection.prepare_cached("SELECT value FROM secrets WHERE name = ?1")?;
+            statement.query_row([name], |row| row.get(0)).optional()
         })?;
 
         ciphertext
@@ -138,7 +134,8 @@ impl Store {
         validate_name(name)?;
 
         self.database.run("删除密文并截断 WAL", |connection| {
-            connection.execute("DELETE FROM secrets WHERE name = ?1", [name])?;
+            let mut statement = connection.prepare_cached("DELETE FROM secrets WHERE name = ?1")?;
+            statement.execute([name])?;
 
             // 删除须先提交, 检查点才能把 secure_delete 清零的页面写回主文件
             truncate_wal(connection)
