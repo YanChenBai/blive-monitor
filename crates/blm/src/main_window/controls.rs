@@ -1,4 +1,3 @@
-use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
@@ -295,34 +294,19 @@ fn time_view(label: &str, width: f32) -> El {
 
 /// 时长占的宽度: 按全是 0 的宽度算, 数字变化时不跟着变
 fn time_width(label: &str) -> f32 {
-    static ONE_DIGIT_HOUR: OnceLock<f32> = OnceLock::new();
-    static TWO_DIGIT_HOUR: OnceLock<f32> = OnceLock::new();
-    static THREE_DIGIT_HOUR: OnceLock<f32> = OnceLock::new();
+    let placeholder: String = label
+        .chars()
+        .map(|character| {
+            if character.is_ascii_digit() {
+                '0'
+            } else {
+                character
+            }
+        })
+        .collect();
+    let (width, _) = measure(&placeholder, &[], theme::TEXT_STRONG, None);
 
-    let measure_padded = |placeholder: &str| {
-        let (width, _) = measure(placeholder, &[], theme::TEXT_STRONG, None);
-        width + TIME_SLACK + TIME_PADDING * 2.0
-    };
-
-    // 常见开播时长格式为 `H:MM:SS` / `HH:MM:SS` / `HHH:MM:SS`, 缓存占位宽度避免每帧排版
-    match label.len() {
-        7 => *ONE_DIGIT_HOUR.get_or_init(|| measure_padded("0:00:00")),
-        8 => *TWO_DIGIT_HOUR.get_or_init(|| measure_padded("00:00:00")),
-        9 => *THREE_DIGIT_HOUR.get_or_init(|| measure_padded("000:00:00")),
-        _ => {
-            let placeholder: String = label
-                .chars()
-                .map(|character| {
-                    if character.is_ascii_digit() {
-                        '0'
-                    } else {
-                        character
-                    }
-                })
-                .collect();
-            measure_padded(&placeholder)
-        }
-    }
+    width + TIME_SLACK + TIME_PADDING * 2.0
 }
 
 /// 清晰度按钮的宽度, 和 [`capsule_button`] 的文字和边距一致
