@@ -2,8 +2,8 @@
 //!
 //! 几张纹理轮流使用; Rune 读完一张后推进 `released`, 在那之前不能再写它
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -146,8 +146,12 @@ impl VideoOutput {
             return Ok(false);
         };
 
-        mpv.render(&self.textures[index].texture)?;
         self.frame += 1;
+        // 渲染和提交栅栏放在同一把设备锁内, 避免多路并播时栅栏包含其他路的渲染命令
+        let guard = self.device.lock();
+        mpv.render_locked(&self.textures[index].texture, &guard)?;
+        self.signal_rendered(&guard)?;
+        drop(guard);
         self.wait_until_rendered()?;
 
         let texture = &mut self.textures[index];
@@ -161,11 +165,10 @@ impl VideoOutput {
         Ok(true)
     }
 
-    /// Rune 要求提交时纹理已经写完, 它不会等待我们的栅栏
-    fn wait_until_rendered(&self) -> Result<(), PlayerError> {
+    /// 在设备锁内标记本帧渲染完成并提交已排队的命令
+    fn signal_rendered(&self, _guard: &MutexGuard<'_, ()>) -> Result<(), PlayerError> {
         let context = self.device.context();
 
-        let guard = self.device.lock();
         // SAFETY: 栅栏和上下文属于同一设备, mpv 已经把渲染提交到这个上下文
         unsafe { context.Signal(&self.rendered, self.frame) }
             .map_err(graphics_error("标记渲染完成"))?;
@@ -177,8 +180,12 @@ impl VideoOutput {
         .map_err(graphics_error("等待渲染完成"))?;
         // SAFETY: 没有前置条件, 让已排队的命令开始执行
         unsafe { context.Flush() };
-        drop(guard);
 
+        Ok(())
+    }
+
+    /// Rune 要求提交时纹理已经写完, 它不会等待我们的栅栏
+    fn wait_until_rendered(&self) -> Result<(), PlayerError> {
         // SAFETY: 事件句柄有效
         let result = unsafe { WaitForSingleObject(self.rendered_event.0, RENDER_TIMEOUT_MS) };
         if result != WAIT_OBJECT_0 {

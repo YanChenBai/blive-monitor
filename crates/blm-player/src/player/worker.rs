@@ -2,15 +2,16 @@
 //!
 //! 没事时一直休眠, 由界面的命令或 libmpv 的回调唤醒
 
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rune::{NativeSurface, Waker};
 
 use super::fit::fitted;
-use super::{EndReason, PlayerEvent, PlayerOptions, PlayerStats, Source};
+use super::{EndReason, PlayerEvent, PlayerOptions, SharedStats, Source};
 use crate::error::PlayerError;
 use crate::mpv::{Mpv, MpvEvent};
 use crate::video_output::VideoOutput;
@@ -115,7 +116,7 @@ pub(super) struct Worker<'a> {
     surface: NativeSurface,
 
     /// 和界面共用的统计
-    stats: Arc<Mutex<PlayerStats>>,
+    stats: Arc<SharedStats>,
 
     /// 窗格占的像素大小, 纹理按视频比例放进去
     area: (u32, u32),
@@ -140,7 +141,7 @@ impl<'a> Worker<'a> {
         commands: Receiver<Command>,
         notifier: &'a Notifier,
         surface: NativeSurface,
-        stats: Arc<Mutex<PlayerStats>>,
+        stats: Arc<SharedStats>,
     ) -> Result<Self, PlayerError> {
         let output = VideoOutput::new(INITIAL_SIZE)?;
         let volume = options.volume.min(MAX_VOLUME).to_string();
@@ -262,14 +263,22 @@ impl<'a> Worker<'a> {
                 MpvEvent::Width(width) => self.video_size.0 = width,
                 MpvEvent::Height(height) => self.video_size.1 = height,
                 MpvEvent::OutputDrops(count) => {
-                    self.update_stats(|stats| stats.output_drops = count.unsigned_abs());
+                    self.stats
+                        .output_drops
+                        .store(count.unsigned_abs(), Ordering::Relaxed);
                 }
                 MpvEvent::DecoderDrops(count) => {
-                    self.update_stats(|stats| stats.decoder_drops = count.unsigned_abs());
+                    self.stats
+                        .decoder_drops
+                        .store(count.unsigned_abs(), Ordering::Relaxed);
                 }
                 MpvEvent::HardwareDecoder(name) => {
                     let name = name.filter(|name| name != "no" && !name.is_empty());
-                    self.update_stats(|stats| stats.hardware_decoder = name);
+                    *self
+                        .stats
+                        .hardware_decoder
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) = name;
                 }
             }
         }
@@ -324,10 +333,10 @@ impl<'a> Worker<'a> {
 
         if self.output.present(&self.mpv, &self.surface)? {
             self.needs_redraw = false;
-            self.update_stats(|stats| stats.presented += 1);
+            self.stats.presented.fetch_add(1, Ordering::Relaxed);
         } else if has_new_frame {
             self.mpv.skip_frame()?;
-            self.update_stats(|stats| stats.skipped += 1);
+            self.stats.skipped.fetch_add(1, Ordering::Relaxed);
         }
 
         Ok(())
@@ -344,11 +353,6 @@ impl<'a> Worker<'a> {
             Some(delay) => thread::park_timeout(delay),
             None => thread::park(),
         }
-    }
-
-    /// 修改和界面共用的统计
-    fn update_stats(&self, update: impl FnOnce(&mut PlayerStats)) {
-        update(&mut self.stats.lock().unwrap_or_else(PoisonError::into_inner));
     }
 }
 

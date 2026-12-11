@@ -5,6 +5,7 @@
 mod fit;
 mod worker;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, Thread};
@@ -88,6 +89,42 @@ pub struct PlayerStats {
     pub hardware_decoder: Option<String>,
 }
 
+/// 播放线程和界面共用的原子统计, 避免每帧渲染加锁
+#[derive(Default)]
+pub(super) struct SharedStats {
+    /// 交给界面的画面数
+    pub(super) presented: AtomicU64,
+
+    /// 因为界面没读完而丢掉的画面数
+    pub(super) skipped: AtomicU64,
+
+    /// libmpv 因为来不及显示而丢掉的画面数
+    pub(super) output_drops: AtomicU64,
+
+    /// 解码器因为来不及解码而丢掉的画面数
+    pub(super) decoder_drops: AtomicU64,
+
+    /// 正在使用的硬件解码方式, 软件解码时为 `None`
+    pub(super) hardware_decoder: Mutex<Option<String>>,
+}
+
+impl SharedStats {
+    /// 导出当前的统计快照
+    fn snapshot(&self) -> PlayerStats {
+        PlayerStats {
+            presented: self.presented.load(Ordering::Relaxed),
+            skipped: self.skipped.load(Ordering::Relaxed),
+            output_drops: self.output_drops.load(Ordering::Relaxed),
+            decoder_drops: self.decoder_drops.load(Ordering::Relaxed),
+            hardware_decoder: self
+                .hardware_decoder
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        }
+    }
+}
+
 /// 一个播放器
 ///
 /// 丢弃后在后台停止并释放, 不阻塞界面
@@ -105,7 +142,7 @@ pub struct Player {
     surface: NativeSurface,
 
     /// 和播放线程共用的统计
-    stats: Arc<Mutex<PlayerStats>>,
+    stats: Arc<SharedStats>,
 }
 
 impl Player {
@@ -121,7 +158,7 @@ impl Player {
     pub fn new(options: PlayerOptions, waker: Waker) -> Result<Self, PlayerError> {
         let (commands, incoming) = mpsc::channel();
         let (outgoing, events) = mpsc::channel();
-        let stats = Arc::new(Mutex::new(PlayerStats::default()));
+        let stats = Arc::new(SharedStats::default());
         let surface = NativeSurface::new();
         surface.set_waker(waker.clone());
 
@@ -193,11 +230,9 @@ impl Player {
     }
 
     /// 当前的累计统计
+    #[must_use]
     pub fn stats(&self) -> PlayerStats {
-        self.stats
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.stats.snapshot()
     }
 
     /// 发送命令并唤醒播放线程

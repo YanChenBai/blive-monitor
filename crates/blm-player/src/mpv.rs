@@ -6,7 +6,7 @@ mod ffi;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::{self, NonNull};
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 use std::thread::Thread;
 
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
@@ -152,23 +152,28 @@ impl Mpv {
         })
     }
 
-    /// 把当前画面画到 `texture`, 它必须属于创建时传入的设备
-    pub(crate) fn render(&self, texture: &ID3D11Texture2D) -> Result<(), PlayerError> {
+    /// 在已持有共用设备锁的前提下把当前画面画到 `texture`, 避免与后续栅栏信号之间被其他路插队
+    pub(crate) fn render_locked(
+        &self,
+        texture: &ID3D11Texture2D,
+        _guard: &MutexGuard<'_, ()>,
+    ) -> Result<(), PlayerError> {
         // `mpv_d3d11_fbo` 只有一个指针字段, 所以直接传这个指针的地址
         let target = texture.as_raw();
 
-        self.render_with(param(ffi::RENDER_D3D11_TARGET, &target))
+        self.render_with_locked(param(ffi::RENDER_D3D11_TARGET, &target))
     }
 
     /// 丢掉当前画面但保持播放进度, 没有空闲纹理时使用
     pub(crate) fn skip_frame(&self) -> Result<(), PlayerError> {
         let skip: c_int = 1;
+        let _guard = self.device.lock();
 
-        self.render_with(param(ffi::RENDER_SKIP, &skip))
+        self.render_with_locked(param(ffi::RENDER_SKIP, &skip))
     }
 
-    /// 执行一次渲染, `target` 决定画到哪里或跳过
-    fn render_with(&self, target: RenderParam) -> Result<(), PlayerError> {
+    /// 在调用方持有共用设备锁时执行一次渲染, `target` 决定画到哪里或跳过
+    fn render_with_locked(&self, target: RenderParam) -> Result<(), PlayerError> {
         let Some(renderer) = self.renderer else {
             return Ok(());
         };
@@ -181,12 +186,9 @@ impl Mpv {
             end_of_params(),
         ];
 
-        let guard = self.device.lock();
-        // SAFETY: 渲染器有效且只在播放线程使用, 参数以 0 结尾并在调用期间有效
+        // SAFETY: 渲染器有效且只在播放线程使用, 调用方已持有共用设备锁, 参数以 0 结尾并在调用期间有效
         let status =
             unsafe { (self.api.mpv_render_context_render)(renderer.as_ptr(), params.as_mut_ptr()) };
-
-        drop(guard);
 
         self.check("渲染画面", status)
     }
