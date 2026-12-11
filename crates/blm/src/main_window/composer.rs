@@ -313,7 +313,7 @@ pub(super) fn compose_button(live_id: LiveId, live: &Live, is_inline: bool) -> O
     }
 
     Some(
-        icon_button(compose_button_key(live_id), &icons::COMPOSE, "发弹幕").on_press_tx(
+        icon_button(compose_button_key(live_id), &icons::COMPOSE, "发弹幕").on_press(
             move |window: &mut MainWindow, tx: &mut Tx| window.open_compose(live_id, room_id, tx),
         ),
     )
@@ -350,7 +350,7 @@ fn input_bar(window: &MainWindow, live_id: LiveId, room_id: u64) -> El {
             .radius(theme::ICON_BUTTON / 2.0)
             .hover_fill(theme::HOVER_FILL)
             .align_y(Align::Center)
-            .on_press_tx(|window: &mut MainWindow, tx: &mut Tx| window.log_in(tx))
+            .on_press(|window: &mut MainWindow, tx: &mut Tx| window.log_in(tx))
             .child(text("登录后发弹幕").font(theme::TEXT).color(PLACEHOLDER));
         return bar(key, [log_in]);
     };

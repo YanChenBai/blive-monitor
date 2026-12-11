@@ -274,8 +274,7 @@ fn buttons() -> El {
             true,
         ))
         .child(
-            button("open-modal", "打开账号", ButtonKind::Secondary)
-                .on_press_tx(Gallery::open_modal),
+            button("open-modal", "打开账号", ButtonKind::Secondary).on_press(Gallery::open_modal),
         )
         .child(
             button("open-menu", "打开菜单", ButtonKind::Secondary)

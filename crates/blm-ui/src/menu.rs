@@ -1,4 +1,4 @@
-use rune::{El, Icon, Side, col, el, icon, row, spacer, text};
+use rune::{El, Icon, IntoMemoKey, Side, col, el, icon, row, spacer, text};
 
 use crate::list::{list_item, separator};
 use crate::{button, icon_button, icons, theme};
@@ -17,7 +17,7 @@ pub fn menu_panel(label: &str, items: impl IntoIterator<Item = El>) -> El {
 }
 
 /// 一行操作, 用 [`El::on_press`] 设置
-pub fn menu_item(key: impl Into<String>, glyph: &'static Icon, label: &str) -> El {
+pub fn menu_item(key: impl IntoMemoKey, glyph: &'static Icon, label: &str) -> El {
     list_item(key, label)
         .role("menuitem")
         .child(icon(glyph, theme::ICON).color(theme::MUTED))

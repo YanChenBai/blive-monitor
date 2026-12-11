@@ -1,4 +1,4 @@
-use rune::{Align, El, Side, Transition, Vec2, col};
+use rune::{Align, El, IntoMemoKey, Side, Transition, Vec2, col};
 
 use crate::glass::{Glass, glass};
 use crate::theme;
@@ -18,7 +18,7 @@ const POP_SCALE: f32 = 0.9;
 ///
 /// 返回值要挂在窗口的最外层, 否则会被上层元素裁掉
 pub fn popover<S: 'static>(
-    key: impl Into<String>,
+    key: impl IntoMemoKey,
     anchor: impl Into<String>,
     side: Side,
     align: Align,
@@ -41,7 +41,7 @@ pub fn popover<S: 'static>(
 /// [`popover`] 放在鼠标下方时, 上下都放不下会把底板缩短, 菜单项就露到底板外面;
 /// Rune 只在侧边的垂直方向上把弹层挪进窗口, 所以放在鼠标右侧
 pub fn context_popover<S: 'static>(
-    key: impl Into<String>,
+    key: impl IntoMemoKey,
     anchor: impl Into<String>,
     content: El,
     close: impl Fn(&mut S) + 'static,
@@ -60,7 +60,7 @@ pub fn context_popover<S: 'static>(
 ///
 /// 用于本身已经有外观的内容, 例如一条胶囊, 套上底板会多出一层
 pub fn floating<S: 'static>(
-    key: impl Into<String>,
+    key: impl IntoMemoKey,
     anchor: impl Into<String>,
     side: Side,
     align: Align,

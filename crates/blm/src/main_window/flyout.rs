@@ -156,7 +156,7 @@ fn danmaku(window: &MainWindow, live_id: LiveId, settings: DanmakuSettings) -> E
 
     let apply = block_button("flyout/apply-to-all", "用于全部窗格", ButtonKind::Secondary)
         .mt(4.0)
-        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+        .on_press(move |window: &mut MainWindow, tx: &mut Tx| {
             apply_danmaku_to_all(window, live_id, tx);
         });
     let has_others = window.panes.contents().nth(1).is_some();

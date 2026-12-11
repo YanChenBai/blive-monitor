@@ -482,7 +482,7 @@ fn cell(
         .radius(theme::RADIUS)
         .hover_fill(theme::HOVER_FILL)
         .help(help)
-        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+        .on_press(move |window: &mut MainWindow, tx: &mut Tx| {
             window.pick_emoticon(live_id, room_id, &picked, tx);
         })
         .child(image);

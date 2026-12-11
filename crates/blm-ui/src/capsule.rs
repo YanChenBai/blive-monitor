@@ -1,4 +1,4 @@
-use rune::{El, Side, col, row, text};
+use rune::{El, IntoMemoKey, Side, col, row, text};
 
 use crate::button::{GlassHover, pressable};
 use crate::glass::{Glass, glass};
@@ -6,7 +6,7 @@ use crate::theme;
 
 /// 画面上横着的一组控件, 装在一条玻璃胶囊里, 不会和画面混在一起
 #[must_use]
-pub fn capsule(key: impl Into<String>, children: impl IntoIterator<Item = El>) -> El {
+pub fn capsule(key: impl IntoMemoKey, children: impl IntoIterator<Item = El>) -> El {
     bar(row().h(theme::CAPSULE), key, children)
 }
 
@@ -14,7 +14,7 @@ pub fn capsule(key: impl Into<String>, children: impl IntoIterator<Item = El>) -
 ///
 /// 悬停提示出现在右边, 不挡住上下相邻的按钮
 #[must_use]
-pub fn capsule_column(key: impl Into<String>, children: impl IntoIterator<Item = El>) -> El {
+pub fn capsule_column(key: impl IntoMemoKey, children: impl IntoIterator<Item = El>) -> El {
     let children = children
         .into_iter()
         .map(|child| child.help_side(Side::Right));
@@ -23,7 +23,7 @@ pub fn capsule_column(key: impl Into<String>, children: impl IntoIterator<Item =
 }
 
 /// 胶囊共用的外观
-fn bar(element: El, key: impl Into<String>, children: impl IntoIterator<Item = El>) -> El {
+fn bar(element: El, key: impl IntoMemoKey, children: impl IntoIterator<Item = El>) -> El {
     let bar = element
         .key(key)
         .role("toolbar")
@@ -47,7 +47,7 @@ pub fn capsule_text(content: impl Into<String>) -> El {
 }
 
 /// 胶囊里的文字按钮, 例如清晰度, 用 [`El::on_press`] 设置操作
-pub fn capsule_button(key: impl Into<String>, label: &str) -> El {
+pub fn capsule_button(key: impl IntoMemoKey, label: &str) -> El {
     pressable(row(), key, label)
         .h(theme::ICON_BUTTON)
         .px(12.0)

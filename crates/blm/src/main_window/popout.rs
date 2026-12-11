@@ -271,7 +271,7 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
         // 拖动画面放回主窗口的窗格; 拖标题栏仍是移动窗口
         .drag_payload(Docking(live_id))
         .drag_preview(move |window: &MainWindow| rearrange::dragged_label(window, live_id))
-        .on_double_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized())
+        .on_double_press(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized())
         .child(titlebar)
         .child(buttons(window, popout, cx.is_maximized()));
 
@@ -299,10 +299,10 @@ fn buttons(window: &MainWindow, popout: &Popout, is_maximized: bool) -> El {
     let back = icon_button("popout/back", &icons::PANES, back_label)
         .on_press(move |window: &mut MainWindow| window.bring_back(live));
     let minimize = icon_button("popout/minimize", &icons::MINIMIZE, "最小化")
-        .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.minimize());
+        .on_press(|_: &mut MainWindow, tx: &mut Tx| tx.minimize());
     let maximize = if is_maximized { "还原" } else { "最大化" };
     let maximize = icon_button("popout/maximize", &icons::MAXIMIZE, maximize)
-        .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized());
+        .on_press(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized());
     let close = icon_button("popout/close", &icons::CLOSE, "关闭")
         .hover_fill(theme::CLOSE)
         .on_press(move |window: &mut MainWindow| window.close_popout(live));

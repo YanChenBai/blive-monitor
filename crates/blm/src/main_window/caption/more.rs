@@ -151,7 +151,7 @@ pub(in crate::main_window) fn menu(window: &MainWindow, menu: Menu) -> El {
     };
     let items = extras.into_iter().map(|extra| {
         let (glyph, label) = extra.item(window);
-        menu_item(format!("caption/more/{extra:?}"), glyph, label).on_press_tx(
+        menu_item(format!("caption/more/{extra:?}"), glyph, label).on_press(
             move |window: &mut MainWindow, tx: &mut Tx| {
                 // 先关菜单, 操作可以接着打开别的弹层
                 window.close_overlay();

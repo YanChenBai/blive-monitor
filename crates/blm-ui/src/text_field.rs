@@ -1,4 +1,4 @@
-use rune::{El, TextEdit, text_input};
+use rune::{El, IntoMemoKey, TextEdit, text_input};
 
 use crate::glass::sunken;
 use crate::theme;
@@ -14,7 +14,7 @@ const SELECTION_OPACITY: f32 = 0.25;
 /// `label` 给读屏软件用, 也作为占位文字
 ///
 /// 至少要用 [`El::on_edit`] 指定状态; 字数上限用 [`El::max_len`], 回车提交用 [`El::on_submit`], 输入法正在选字时不会触发
-pub fn text_field(key: impl Into<String>, label: &str, edit: &TextEdit) -> El {
+pub fn text_field(key: impl IntoMemoKey, label: &str, edit: &TextEdit) -> El {
     let field = text_input(edit, theme::TEXT)
         .key(key)
         .single_line()

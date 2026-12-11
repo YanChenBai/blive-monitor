@@ -269,7 +269,7 @@ fn entry_view(window: &MainWindow, index: usize, entry: &Entry<'_>, is_selected:
 
     let element = list_item(entry_key(entry), name.as_ref())
         .role("option")
-        .on_press_tx(move |window: &mut MainWindow, tx| submit(window, index, tx))
+        .on_press(move |window: &mut MainWindow, tx: &mut Tx| submit(window, index, tx))
         .child(avatar)
         .child(labels)
         .child(spacer())

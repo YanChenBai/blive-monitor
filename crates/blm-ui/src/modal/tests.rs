@@ -65,7 +65,7 @@ fn origin_view(state: &Option<Origin>, _: &mut Cx<Option<Origin>>) -> El {
     let button =
         el().key("open")
             .size(40.0, 40.0)
-            .on_press_tx(|state: &mut Option<Origin>, tx: &mut Tx| {
+            .on_press(|state: &mut Option<Origin>, tx: &mut Tx| {
                 let point = tx
                     .press_point()
                     .map(|point| [point.window_x, point.window_y]);

@@ -261,7 +261,7 @@ pub(super) fn view(window: &MainWindow) -> [El; 2] {
         "登录新账号"
     };
     let log_in =
-        block_button("accounts/log-in", label, ButtonKind::Primary).on_press_tx(MainWindow::log_in);
+        block_button("accounts/log-in", label, ButtonKind::Primary).on_press(MainWindow::log_in);
 
     let content = col()
         .w(WIDTH)
@@ -310,7 +310,7 @@ fn account_row(window: &MainWindow, account: &SavedAccount) -> El {
         &icons::LOG_OUT,
         &format!("退出：{name}"),
     )
-    .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+    .on_press(move |window: &mut MainWindow, tx: &mut Tx| {
         window.open_at_press(tx, |window| {
             window.overlay = Some(Overlay::ConfirmLogOut(id));
         });
@@ -318,7 +318,7 @@ fn account_row(window: &MainWindow, account: &SavedAccount) -> El {
 
     let item = list_item(format!("accounts/{}", id.0), &format!("{action}：{name}"))
         .pr(4.0)
-        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| window.choose_account(id, tx))
+        .on_press(move |window: &mut MainWindow, tx: &mut Tx| window.choose_account(id, tx))
         .child(picture)
         .child(
             text(name)

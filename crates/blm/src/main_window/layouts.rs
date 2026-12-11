@@ -2,7 +2,7 @@
 
 use blm_layout::{Layout, Preset, Rect};
 use blm_ui::{icons, popover, pressable, selected, theme};
-use rune::{Align, Color, El, ScrollSpec, col, el, row, text};
+use rune::{Align, Color, El, IntoMemoKey, ScrollSpec, col, el, row, text};
 
 use super::menus::at_point;
 use super::{MainWindow, Overlay, caption};
@@ -260,7 +260,7 @@ fn thumbnail(layout: &Layout, key: String, label: &str) -> El {
 }
 
 /// 缩略图外面可以点的一格
-fn tile(element: El, key: impl Into<String>, label: &str) -> El {
+fn tile(element: El, key: impl IntoMemoKey, label: &str) -> El {
     pressable(element, key, label)
         .help(label)
         .padding(THUMBNAIL_PADDING)

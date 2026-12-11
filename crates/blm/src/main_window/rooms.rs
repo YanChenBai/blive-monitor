@@ -317,7 +317,7 @@ fn card(window: &MainWindow, room: &Room, width: f32) -> El {
         .border(1.0, Color::WHITE.alpha(0.06))
         .hover_border(theme::HOVER_RIM)
         .hover_group()
-        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+        .on_press(move |window: &mut MainWindow, tx: &mut Tx| {
             window.play_from_rooms(room_id, tx);
         })
         .child(cover(window, room))
@@ -377,7 +377,7 @@ fn top_bar(room: &Room, is_playing: bool) -> El {
         .hover_fill(theme::CLOSE)
         .group_opacity(0.0, 1.0)
         .hover_motion(theme::ENTER, theme::EXIT)
-        .on_press_tx(move |window: &mut MainWindow, tx: &mut Tx| {
+        .on_press(move |window: &mut MainWindow, tx: &mut Tx| {
             window.remove_room(room_id, tx);
         })
         .child(icon(&icons::TRASH, REMOVE_ICON).color(theme::FOREGROUND));

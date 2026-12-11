@@ -1,4 +1,4 @@
-use rune::{El, el, row, text};
+use rune::{El, IntoMemoKey, el, row, text};
 
 use crate::button::{GlassHover, pressable};
 use crate::theme;
@@ -21,7 +21,7 @@ const SETTING_VALUE_WIDTH: f32 = 28.0;
 /// 列表或菜单里可点的一行, 内容从左排起, 由调用方添加
 ///
 /// 用 [`El::on_press`] 设置操作, 选中时用 [`crate::selected`] 标出
-pub fn list_item(key: impl Into<String>, label: &str) -> El {
+pub fn list_item(key: impl IntoMemoKey, label: &str) -> El {
     pressable(row(), key, label)
         .justify_start()
         .w_full()

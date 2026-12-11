@@ -45,7 +45,7 @@ fn live_items(window: &MainWindow, pane: PaneId, live: &Live) -> Vec<El> {
         action("menu/solo", &icons::EXPAND, solo, move |window| {
             window.panes.toggle_solo(pane);
         }),
-        menu_item("menu/popout", &icons::EXTERNAL, "独立窗口").on_press_tx(
+        menu_item("menu/popout", &icons::EXTERNAL, "独立窗口").on_press(
             move |window: &mut MainWindow, tx: &mut Tx| {
                 window.close_overlay();
                 window.pop_out(pane, tx);

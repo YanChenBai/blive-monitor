@@ -54,15 +54,15 @@ const CAPSULE_SPACING: f32 = 8.0;
 ///
 /// 鼠标靠近顶部, 没有直播, 或者在直播间页时显示
 pub(super) fn view(window: &MainWindow, is_maximized: bool) -> El {
-    let search = icon_button("caption/search", &icons::SEARCH, "搜索 (Ctrl+K)").on_press_tx(
+    let search = icon_button("caption/search", &icons::SEARCH, "搜索 (Ctrl+K)").on_press(
         |window: &mut MainWindow, tx: &mut Tx| {
             window.open_at_press(tx, |window| window.open_search(Purpose::Add(None)));
         },
     );
-    let mixer = icon_button("caption/mixer", &icons::MIXER, "调音台").on_press_tx(
+    let mixer = icon_button("caption/mixer", &icons::MIXER, "调音台").on_press(
         |window: &mut MainWindow, tx: &mut Tx| window.open_at_press(tx, MainWindow::open_mixer),
     );
-    let account = account_button(window).on_press_tx(|window: &mut MainWindow, tx: &mut Tx| {
+    let account = account_button(window).on_press(|window: &mut MainWindow, tx: &mut Tx| {
         window.open_at_press(tx, MainWindow::open_accounts);
     });
     let divider = el()
@@ -142,12 +142,12 @@ fn window_buttons(is_maximized: bool) -> [El; 3] {
 
     [
         icon_button("caption/minimize", &icons::MINIMIZE, "最小化")
-            .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.minimize()),
+            .on_press(|_: &mut MainWindow, tx: &mut Tx| tx.minimize()),
         icon_button("caption/maximize", &icons::MAXIMIZE, maximize)
-            .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized()),
+            .on_press(|_: &mut MainWindow, tx: &mut Tx| tx.toggle_maximized()),
         icon_button("caption/close", &icons::CLOSE, "关闭")
             .hover_fill(theme::CLOSE)
-            .on_press_tx(|_: &mut MainWindow, tx: &mut Tx| tx.close_window()),
+            .on_press(|_: &mut MainWindow, tx: &mut Tx| tx.close_window()),
     ]
 }
 

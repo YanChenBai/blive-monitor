@@ -26,7 +26,7 @@ libloading = "0.8"
 md-5 = "0.11"
 pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
 reqwest = { version = "0.13", default-features = false, features = ["form", "query", "rustls"] }
-rune = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
+rune = { git = "https://github.com/elysion-labs/rune", rev = "8a20fe950c3bf42bdb5a28c334178c579b9e6409" }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 # 布局轨道反复调整后仍需用原精度读回
@@ -45,15 +45,11 @@ wry = "0.57"
 # 升级时所有 rev 一起改, 并对照 Rune 根 Cargo.toml 的 patch 列表
 # Cargo.lock 里出现 `patch.unused` 说明补丁没生效, Rune 会编译失败, 需要重新生成 lock
 [patch.crates-io]
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "b55560bbe9e18a8d0dcebe28f9409e8807bb416d" }
+naga = { git = "https://github.com/elysion-labs/rune", rev = "8a20fe950c3bf42bdb5a28c334178c579b9e6409" }
+parley_engine = { git = "https://github.com/elysion-labs/rune", rev = "8a20fe950c3bf42bdb5a28c334178c579b9e6409" }
+sctk-adwaita = { git = "https://github.com/elysion-labs/rune", rev = "8a20fe950c3bf42bdb5a28c334178c579b9e6409" }
+wgpu-hal = { git = "https://github.com/elysion-labs/rune", rev = "8a20fe950c3bf42bdb5a28c334178c579b9e6409" }
+winit = { git = "https://github.com/elysion-labs/rune", rev = "8a20fe950c3bf42bdb5a28c334178c579b9e6409" }
 
 [workspace.lints.rust]
 missing_docs = "warn"
