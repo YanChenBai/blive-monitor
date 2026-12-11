@@ -143,6 +143,9 @@ pub struct Player {
 
     /// 和播放线程共用的统计
     stats: Arc<SharedStats>,
+
+    /// 上次 [`Player::take_new_frame`] 时已经交给界面的画面数
+    seen_frames: u64,
 }
 
 impl Player {
@@ -184,6 +187,7 @@ impl Player {
             thread: handle.thread().clone(),
             surface,
             stats,
+            seen_frames: 0,
         })
     }
 
@@ -227,6 +231,19 @@ impl Player {
     #[must_use]
     pub fn surface(&self) -> &NativeSurface {
         &self.surface
+    }
+
+    /// 上次调用之后有没有交给界面新画面
+    ///
+    /// 新画面只唤醒界面, 不会让 Rune 重画: 窗口空闲时 Rune 只问 `poll` 有没有变化, 回答没有就
+    /// 不画. 平时画面靠别的动静顺带画出来, 拖动窗口时这些动静停了, 画面就卡住, 所以 `poll`
+    /// 要在有新画面时回答有变化
+    pub fn take_new_frame(&mut self) -> bool {
+        let presented = self.stats.presented.load(Ordering::Relaxed);
+        let is_new = presented != self.seen_frames;
+        self.seen_frames = presented;
+
+        is_new
     }
 
     /// 当前的累计统计
