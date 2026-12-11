@@ -25,7 +25,10 @@ pub fn avatar(name: &str, image: Option<&Pixels>, size: f32) -> El {
         return frame.pixels_fit(image, SurfaceFit::Fill);
     }
 
-    let initial: String = name.chars().take(1).collect();
+    let initial = name
+        .chars()
+        .next()
+        .map_or("", |character| &name[..character.len_utf8()]);
     let style = TextStyle::new(size * INITIAL_RATIO, 600.0);
 
     frame.child(text(initial).font(style).color(theme::FOREGROUND))

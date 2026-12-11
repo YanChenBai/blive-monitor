@@ -92,11 +92,11 @@ impl Slider {
     ///
     /// 数值改变时调用 `on_change`, 拖动中会连续调用
     pub fn build<S: 'static>(self, on_change: impl Fn(&mut S, f32) + 'static) -> El {
-        let scale = Rc::new(Scale {
+        let scale = Scale {
             minimum: *self.range.start(),
             maximum: *self.range.end(),
             step: self.step,
-        });
+        };
         let value = scale.snap(self.value);
         let on_change = Rc::new(on_change);
         let is_vertical = self.is_vertical;
@@ -109,10 +109,10 @@ impl Slider {
             Orientation::Horizontal
         };
 
-        let drag = (Rc::clone(&scale), Rc::clone(&on_change));
-        let wheel = (Rc::clone(&scale), Rc::clone(&on_change));
-        let keyboard = (Rc::clone(&scale), Rc::clone(&on_change));
-        let limit = (scale.clone(), on_change);
+        let drag = (scale, Rc::clone(&on_change));
+        let wheel = (scale, Rc::clone(&on_change));
+        let keyboard = (scale, Rc::clone(&on_change));
+        let limit = (scale, on_change);
 
         el().key(self.key)
             .role("slider")
@@ -210,6 +210,7 @@ fn filled_start_of(slider: &Slider, travel: f32) -> f32 {
 }
 
 /// 数值, 步进和位置之间的换算
+#[derive(Clone, Copy)]
 struct Scale {
     /// 最小值
     minimum: f32,
