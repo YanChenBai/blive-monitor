@@ -46,7 +46,12 @@ struct Frame {
 /// 生成窗格, 标识不存在时返回 `None`
 ///
 /// `size` 是窗格页的宽高
-pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Option<El> {
+pub(super) fn view(
+    window: &MainWindow,
+    pane: PaneId,
+    size: (f32, f32),
+    caption_span: Option<(f32, f32)>,
+) -> Option<El> {
     let is_solo = window.panes.solo() == Some(pane);
     let frame = if is_solo {
         Frame {
@@ -61,7 +66,7 @@ pub(super) fn view(window: &MainWindow, pane: PaneId, size: (f32, f32)) -> Optio
 
     let is_dragged = matches!(window.gesture, Some(Gesture::Move { source, .. }) if source == pane);
     let content = match window.panes.get(pane) {
-        Some(live) => live_view(window, pane, live, frame),
+        Some(live) => live_view(window, pane, live, frame, caption_span),
         None => empty_view(pane),
     };
     let titlebar = (frame.y < 1.0).then(|| {
@@ -137,14 +142,16 @@ fn empty_view(pane: PaneId) -> El {
 }
 
 /// 有直播的窗格, 包括画面上的所有控件
-fn live_view(window: &MainWindow, pane: PaneId, live: &Live, frame: Frame) -> El {
-    let reserved = if window.is_near_top {
-        (
-            covered_by_pages(frame),
-            covered_by_caption(frame, caption::span(window)),
-        )
-    } else {
-        (0.0, 0.0)
+fn live_view(
+    window: &MainWindow,
+    pane: PaneId,
+    live: &Live,
+    frame: Frame,
+    caption_span: Option<(f32, f32)>,
+) -> El {
+    let reserved = match caption_span {
+        Some(span) => (covered_by_pages(frame), covered_by_caption(frame, span)),
+        None => (0.0, 0.0),
     };
 
     live_layers(window, live, frame.width, reserved)

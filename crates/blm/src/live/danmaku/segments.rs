@@ -16,6 +16,14 @@ pub(super) enum Segment {
 ///
 /// 写法互相包含时优先匹配最长的, 例如 `[dog]` 和 `[dog_smile]`
 pub(super) fn split(text: &str, emoticons: &[InlineEmoticon]) -> Vec<Segment> {
+    if emoticons.is_empty() {
+        return if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![Segment::Text(text.to_owned())]
+        };
+    }
+
     let mut segments = Vec::new();
     let mut plain = String::new();
     let mut rest = text;
@@ -37,9 +45,7 @@ pub(super) fn split(text: &str, emoticons: &[InlineEmoticon]) -> Vec<Segment> {
         }
 
         plain.push(character);
-        let mut characters = rest.chars();
-        characters.next();
-        rest = characters.as_str();
+        rest = &rest[character.len_utf8()..];
     }
 
     if !plain.is_empty() {

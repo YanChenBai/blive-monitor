@@ -53,6 +53,8 @@ impl Library {
 
     /// 更新已有直播间的信息, 忽略没有添加过的
     pub(crate) fn update(&mut self, rooms: impl IntoIterator<Item = Room>) {
+        let mut index_dirty = false;
+
         for room in rooms {
             if let Some(saved) = self
                 .position(room.id)
@@ -60,11 +62,17 @@ impl Library {
             {
                 // 批量查询的接口不一定返回短号
                 let short_id = room.short_id.or(saved.room.short_id);
-                saved.room = Room { short_id, ..room };
+                let updated = Room { short_id, ..room };
+                if search_fields_changed(&saved.room, &updated) {
+                    index_dirty = true;
+                }
+                saved.room = updated;
             }
         }
 
-        self.rebuild_index();
+        if index_dirty {
+            self.rebuild_index();
+        }
     }
 
     /// 按直播连接收到的开播, 下播和改标题更新直播间, 其他事件和没有添加过的直播间忽略
@@ -76,13 +84,24 @@ impl Library {
             return;
         };
 
-        match event {
-            LiveEvent::LiveStarted => saved.room.is_live = true,
-            LiveEvent::LiveEnded => saved.room.is_live = false,
-            LiveEvent::RoomChanged { title } => saved.room.title.clone_from(title),
-            _ => return,
+        let changed = match event {
+            LiveEvent::LiveStarted if !saved.room.is_live => {
+                saved.room.is_live = true;
+                true
+            }
+            LiveEvent::LiveEnded if saved.room.is_live => {
+                saved.room.is_live = false;
+                true
+            }
+            LiveEvent::RoomChanged { title } if saved.room.title != *title => {
+                saved.room.title.clone_from(title);
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            self.rebuild_index();
         }
-        self.rebuild_index();
     }
 
     /// 去掉直播间和它的设置, 没有添加过时什么也不做
@@ -147,6 +166,15 @@ impl Library {
             self.index.insert(position, document(&saved.room));
         }
     }
+}
+
+/// 直播间影响搜索索引的字段是否发生变化
+fn search_fields_changed(old: &Room, new: &Room) -> bool {
+    old.id != new.id
+        || old.short_id != new.short_id
+        || old.name != new.name
+        || old.title != new.title
+        || old.is_live != new.is_live
 }
 
 /// 直播间可以被搜索的内容

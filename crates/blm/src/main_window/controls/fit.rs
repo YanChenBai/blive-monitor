@@ -80,41 +80,49 @@ fn required_width(kept: &[Optional], sizes: &Sizes) -> f32 {
     let has = |part: Optional| kept.contains(&part);
     let button = theme::ICON_BUTTON;
 
-    let mut left = vec![button];
+    let mut left_count = 1_usize;
+    let mut left_sum = button;
     if has(Optional::Refresh) {
-        left.push(button);
+        left_count += 1;
+        left_sum += button;
     }
     if let Some(time) = sizes.time.filter(|_| has(Optional::Time)) {
-        left.push(time);
+        left_count += 1;
+        left_sum += time;
     }
 
-    let mut right = Vec::new();
+    let mut right_count = 0_usize;
+    let mut right_sum = 0.0;
     if sizes.has_compose {
-        right.push(button);
+        right_count += 1;
+        right_sum += button;
     }
     if has(Optional::Volume) {
-        right.push(button);
+        right_count += 1;
+        right_sum += button;
     }
     if has(Optional::Danmaku) {
-        right.push(button);
+        right_count += 1;
+        right_sum += button;
     }
     if let Some(quality) = sizes.quality.filter(|_| has(Optional::Quality)) {
-        right.push(quality);
+        right_count += 1;
+        right_sum += quality;
     }
 
     // 两边的边距, 加上两个胶囊和中间空白之间的间隔
-    sizes.margin * 5.0 + capsule_width(&left) + capsule_width(&right)
+    sizes.margin * 5.0 + capsule_width(left_count, left_sum) + capsule_width(right_count, right_sum)
 }
 
-/// 装着宽度为 `items` 的几个控件的胶囊有多宽, 没有控件时不显示
-fn capsule_width(items: &[f32]) -> f32 {
-    if items.is_empty() {
+/// 装着 `count` 个、总宽 `sum` 的控件的胶囊有多宽, 没有控件时不显示
+fn capsule_width(count: usize, sum: f32) -> f32 {
+    if count == 0 {
         return 0.0;
     }
 
-    let gaps = (items.len() - 1) as f32 * theme::CAPSULE_GAP;
+    let gaps = (count - 1) as f32 * theme::CAPSULE_GAP;
 
-    items.iter().sum::<f32>() + gaps + theme::CAPSULE_PADDING * 2.0
+    sum + gaps + theme::CAPSULE_PADDING * 2.0
 }
 
 #[cfg(test)]

@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use blm_ui::{capsule, icon_button, icons, pressable, selected, theme};
 use rune::text::measure;
 use rune::{El, Icon, Transition, Tx, el, row, spacer, text};
@@ -302,13 +304,27 @@ fn page_tab(window: &MainWindow, page: Page) -> El {
 
 /// 选中的标签有多宽: 图标, 名字和个数
 fn tab_width(label: &str, count: Option<&str>) -> f32 {
-    let (label_width, _) = measure(label, &[], theme::TEXT_STRONG, None);
+    let label_width = cached_tab_label_width(label);
     let count_width = count.map_or(0.0, |count| {
         let (width, _) = measure(count, &[], theme::TEXT_SMALL, None);
         width + TAB_COUNT_GAP
     });
 
     TAB_ICON_INSET + theme::ICON + TAB_LABEL_GAP + label_width + count_width + TAB_LABEL_PADDING
+}
+
+/// 缓存固定页签文字的测量宽度, 避免每次重绘反复排版
+fn cached_tab_label_width(label: &str) -> f32 {
+    static PANES: OnceLock<f32> = OnceLock::new();
+    static ROOMS: OnceLock<f32> = OnceLock::new();
+
+    if label == Tab::PANES.label {
+        *PANES.get_or_init(|| measure(label, &[], theme::TEXT_STRONG, None).0)
+    } else if label == Tab::ROOMS.label {
+        *ROOMS.get_or_init(|| measure(label, &[], theme::TEXT_STRONG, None).0)
+    } else {
+        measure(label, &[], theme::TEXT_STRONG, None).0
+    }
 }
 
 /// 默认账号的头像, 没有登录时是人形图标

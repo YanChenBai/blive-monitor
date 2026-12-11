@@ -1,11 +1,13 @@
 //! 头像, 表情等小图片: 下载, 存到磁盘, 解码
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use blm_api::{ApiError, Client};
 use blm_store::FileCache;
 use rune::{Image, ImageCache, Pixels, Waker};
+use tokio::sync::Semaphore;
 
 use crate::background::{Message, Services, Task};
 use crate::saved;
@@ -31,6 +33,12 @@ const IMAGE_PIXELS: u32 = 128;
 /// 直播间页的卡片最宽约 300, 封面按这个裁剪, 放大一些也不糊
 const COVER_PIXELS: (u32, u32) = (480, 270);
 
+/// 同时读取磁盘缓存或下载图片的最大并发数
+const MAX_CONCURRENT_LOADS: usize = 12;
+
+/// 内存中最多保留的已解码图片数, 超过后按进入顺序淘汰最早的图片
+const MAX_CACHED_PICTURES: usize = 512;
+
 /// 怎样缩小图片
 #[derive(Clone, Copy)]
 pub(crate) enum Shape {
@@ -51,6 +59,15 @@ pub(crate) struct Pictures {
 
     /// 以图片地址为键
     pictures: HashMap<String, Picture>,
+
+    /// 正在解码的图片地址, 避免 `poll` 每次扫描整张表
+    decoding: Vec<String>,
+
+    /// 已就绪图片的进入顺序, 超过上限时淘汰最早的
+    ready_order: VecDeque<String>,
+
+    /// 限制并发下载和读盘的信号量
+    limiter: Arc<Semaphore>,
 
     /// 下载过的图片存在磁盘上, 下次启动不用重新下载; 找不到数据目录时为空
     files: Option<FileCache>,
@@ -88,6 +105,9 @@ impl Pictures {
         Self {
             cache: ImageCache::new(waker),
             pictures: HashMap::new(),
+            decoding: Vec::new(),
+            ready_order: VecDeque::new(),
+            limiter: Arc::new(Semaphore::new(MAX_CONCURRENT_LOADS)),
             files,
             pruning: None,
         }
@@ -118,9 +138,13 @@ impl Pictures {
 
         let client = services.client.clone();
         let files = self.files.clone();
+        let limiter = Arc::clone(&self.limiter);
         let outbox = services.background.outbox();
         let address = url.to_owned();
         let task = services.background.spawn(async move {
+            let Ok(_permit) = limiter.acquire_owned().await else {
+                return;
+            };
             let result = load(&client, files, &address, shape).await;
             outbox.send(Message::Picture(address, result));
         });
@@ -133,6 +157,7 @@ impl Pictures {
         match result {
             Ok(bytes) => {
                 let image = self.cache.load(bytes);
+                self.decoding.push(url.clone());
                 self.pictures.insert(url, Picture::Decoding(image));
             }
             Err(error) => {
@@ -145,13 +170,25 @@ impl Pictures {
 
     /// 检查解码进度, 有新图片可以显示时返回 `true`
     pub(crate) fn poll(&mut self) -> bool {
-        let mut has_changed = false;
+        if self.decoding.is_empty() {
+            return false;
+        }
 
-        for picture in self.pictures.values_mut() {
+        let mut has_changed = false;
+        let mut index = 0;
+
+        while index < self.decoding.len() {
+            let url = &self.decoding[index];
+            let Some(picture) = self.pictures.get_mut(url) else {
+                self.decoding.swap_remove(index);
+                continue;
+            };
             let Picture::Decoding(image) = picture else {
+                self.decoding.swap_remove(index);
                 continue;
             };
             if !image.is_ready() {
+                index += 1;
                 continue;
             }
 
@@ -159,10 +196,26 @@ impl Pictures {
                 tracing::warn!("解码头像失败：{error}");
             }
             *picture = Picture::Ready(image.clone());
+            let ready_url = self.decoding.swap_remove(index);
+            self.ready_order.push_back(ready_url);
             has_changed = true;
         }
 
+        self.evict_excess();
+
         has_changed
+    }
+
+    /// 超出内存上限时按进入顺序淘汰最早解码完成的图片
+    fn evict_excess(&mut self) {
+        while self.ready_order.len() > MAX_CACHED_PICTURES {
+            let Some(oldest) = self.ready_order.pop_front() else {
+                break;
+            };
+            if matches!(self.pictures.get(&oldest), Some(Picture::Ready(_))) {
+                self.pictures.remove(&oldest);
+            }
+        }
     }
 
     /// 已经可以显示的头像

@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blm_ui::{capsule, capsule_button, capsule_text, icon_button, icons, theme};
@@ -131,7 +132,8 @@ pub(super) fn view(window: &MainWindow, live_id: LiveId, live: &Live, width: f32
         .chain([
             has(Optional::Refresh).then(|| refresh_button(live_id)),
             time.filter(|_| has(Optional::Time))
-                .map(|time| time_view(&time)),
+                .zip(sizes.time)
+                .map(|(time, width)| time_view(&time, width)),
         ])
         .flatten();
     let settings = [
@@ -285,27 +287,42 @@ fn elapsed_since(started_at: u64) -> Duration {
 /// 开播时长, 宽度固定, 数字跳动时旁边的按钮不跟着动
 ///
 /// 用等宽数字; 字体不支持时, 按全是 0 的宽度占位
-fn time_view(label: &str) -> El {
+fn time_view(label: &str, width: f32) -> El {
     capsule_text(label)
         .font_features([(*b"tnum", 1)])
-        .min_w(time_width(label))
+        .min_w(width)
 }
 
 /// 时长占的宽度: 按全是 0 的宽度算, 数字变化时不跟着变
 fn time_width(label: &str) -> f32 {
-    let placeholder: String = label
-        .chars()
-        .map(|character| {
-            if character.is_ascii_digit() {
-                '0'
-            } else {
-                character
-            }
-        })
-        .collect();
-    let (width, _) = measure(&placeholder, &[], theme::TEXT_STRONG, None);
+    static ONE_DIGIT_HOUR: OnceLock<f32> = OnceLock::new();
+    static TWO_DIGIT_HOUR: OnceLock<f32> = OnceLock::new();
+    static THREE_DIGIT_HOUR: OnceLock<f32> = OnceLock::new();
 
-    width + TIME_SLACK + TIME_PADDING * 2.0
+    let measure_padded = |placeholder: &str| {
+        let (width, _) = measure(placeholder, &[], theme::TEXT_STRONG, None);
+        width + TIME_SLACK + TIME_PADDING * 2.0
+    };
+
+    // 常见开播时长格式为 `H:MM:SS` / `HH:MM:SS` / `HHH:MM:SS`, 缓存占位宽度避免每帧排版
+    match label.len() {
+        7 => *ONE_DIGIT_HOUR.get_or_init(|| measure_padded("0:00:00")),
+        8 => *TWO_DIGIT_HOUR.get_or_init(|| measure_padded("00:00:00")),
+        9 => *THREE_DIGIT_HOUR.get_or_init(|| measure_padded("000:00:00")),
+        _ => {
+            let placeholder: String = label
+                .chars()
+                .map(|character| {
+                    if character.is_ascii_digit() {
+                        '0'
+                    } else {
+                        character
+                    }
+                })
+                .collect();
+            measure_padded(&placeholder)
+        }
+    }
 }
 
 /// 清晰度按钮的宽度, 和 [`capsule_button`] 的文字和边距一致

@@ -311,19 +311,29 @@ impl Live {
         self.request_streams(Duration::ZERO, services);
     }
 
-    /// 处理后台任务的结果
-    pub(crate) fn receive(&mut self, message: LiveMessage, services: &Services) {
+    /// 处理后台任务的结果, 界面状态有变化时返回 `true`
+    pub(crate) fn receive(&mut self, message: LiveMessage, services: &Services) -> bool {
         match message {
-            LiveMessage::Room(room) => self.update_room(room, services),
+            LiveMessage::Room(room) => {
+                self.update_room(room, services);
+                true
+            }
             LiveMessage::RoomFailed(reason) => {
                 if self.room.is_none() {
                     self.playback = Playback::Reconnecting(reason);
+                    true
+                } else {
+                    false
                 }
             }
             LiveMessage::Event(event) => self.handle_event(event, services),
-            LiveMessage::Streams(Ok(streams)) => self.play(streams, services),
+            LiveMessage::Streams(Ok(streams)) => {
+                self.play(streams, services);
+                true
+            }
             LiveMessage::Streams(Err(error)) => {
                 self.reconnect(error.to_string(), services);
+                true
             }
         }
     }
@@ -365,40 +375,56 @@ impl Live {
         }
     }
 
-    /// 处理弹幕和直播间状态的变化
-    fn handle_event(&mut self, event: LiveEvent, services: &Services) {
+    /// 处理弹幕和直播间状态的变化, 界面状态有变化时返回 `true`
+    fn handle_event(&mut self, event: LiveEvent, services: &Services) -> bool {
         match event {
             LiveEvent::Danmaku(danmaku) => {
                 self.danmaku.remove_expired();
-                self.danmaku.push(danmaku);
+                self.danmaku.push(danmaku)
             }
             LiveEvent::SuperChat(chat) => {
                 self.danmaku.remove_expired();
-                self.danmaku.push_super_chat(&chat);
+                self.danmaku.push_super_chat(&chat)
             }
             // 免费礼物太多, 会刷满屏幕, 只显示花钱的
             LiveEvent::Gift(gift) if gift.is_paid => {
                 self.danmaku.remove_expired();
-                self.danmaku.push_gift(&gift);
+                self.danmaku.push_gift(&gift)
             }
-            LiveEvent::Gift(_) => {}
+            LiveEvent::Gift(_) => false,
             LiveEvent::LiveStarted => {
-                if let Some(room) = &mut self.room {
+                let mut changed = false;
+                if let Some(room) = &mut self.room
+                    && !room.is_live
+                {
                     room.is_live = true;
+                    changed = true;
                 }
                 if self.playback == Playback::Offline {
                     self.refresh(services);
+                    changed = true;
                 }
+                changed
             }
             LiveEvent::LiveEnded => {
-                if let Some(room) = &mut self.room {
+                let mut changed = self.playback != Playback::Offline;
+                if let Some(room) = &mut self.room
+                    && room.is_live
+                {
                     room.is_live = false;
+                    changed = true;
                 }
                 self.go_offline();
+                changed
             }
             LiveEvent::RoomChanged { title } => {
-                if let Some(room) = &mut self.room {
+                if let Some(room) = &mut self.room
+                    && room.title != title
+                {
                     room.title = title;
+                    true
+                } else {
+                    false
                 }
             }
         }

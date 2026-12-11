@@ -85,8 +85,8 @@ pub(crate) struct DanmakuLayer {
 
 /// 一条正在移动的弹幕
 struct Flying {
-    /// 元素的稳定标识
-    id: u64,
+    /// 预先格式化的元素稳定标识, 避免每帧重绘重复分配
+    key: String,
 
     /// 显示的内容
     content: Content,
@@ -185,18 +185,18 @@ impl DanmakuLayer {
         self.rearrange();
     }
 
-    /// 加入一条弹幕, 放不下时丢弃
-    pub(crate) fn push(&mut self, danmaku: Danmaku) {
+    /// 加入一条弹幕, 放不下或已隐藏时丢弃并返回 `false`
+    pub(crate) fn push(&mut self, danmaku: Danmaku) -> bool {
         let content = match danmaku.emoticon_url {
             Some(url) => Content::Sticker(url),
             None => Content::Text(segments::split(&danmaku.text, &danmaku.inline_emoticons)),
         };
 
-        self.launch(content, theme::rgb(danmaku.color), danmaku.is_self);
+        self.launch(content, theme::rgb(danmaku.color), danmaku.is_self)
     }
 
-    /// 加入一条礼物消息, 放不下时丢弃
-    pub(crate) fn push_gift(&mut self, gift: &Gift) {
+    /// 加入一条礼物消息, 放不下或已隐藏时丢弃并返回 `false`
+    pub(crate) fn push_gift(&mut self, gift: &Gift) -> bool {
         let content = match &gift.image_url {
             Some(url) => Content::Gift {
                 image_url: url.clone(),
@@ -208,43 +208,38 @@ impl DanmakuLayer {
             )),
         };
 
-        self.launch(content, GIFT_COLOR, false);
+        self.launch(content, GIFT_COLOR, false)
     }
 
-    /// 加入一条醒目留言, 放不下时丢弃
-    pub(crate) fn push_super_chat(&mut self, chat: &SuperChat) {
+    /// 加入一条醒目留言, 放不下或已隐藏时丢弃并返回 `false`
+    pub(crate) fn push_super_chat(&mut self, chat: &SuperChat) -> bool {
         let content = Content::SuperChat {
             price: chat.price,
             text: chat.text.clone(),
         };
 
-        self.launch(content, theme::FOREGROUND, false);
+        self.launch(content, theme::FOREGROUND, false)
     }
 
-    /// 清掉已经离开的弹幕
-    ///
-    /// 只在收到新弹幕时调用, 离开的弹幕在画面外, 晚一点清没有影响
+    /// 清掉已经离开的弹幕, 避免长弹幕挡住后面已过期的短弹幕
     pub(crate) fn remove_expired(&mut self) {
         let now = self.epoch.elapsed();
-        while self
-            .flying
-            .front()
-            .is_some_and(|flying| flying.expires_at <= now)
-        {
-            self.flying.pop_front();
-        }
+        self.flying.retain(|flying| flying.expires_at > now);
     }
 
-    /// 正在显示的弹幕, 不包括超出窗格底部的
+    /// 正在显示的弹幕, 不包括超出窗格底部或已过期的
     ///
     /// `pictures` 提供表情图片, 还没下载好的先留出位置
     pub(crate) fn view<'a>(
         &'a self,
         pictures: Option<&'a Pictures>,
     ) -> impl Iterator<Item = El> + 'a {
+        let now = self.epoch.elapsed();
         self.flying
             .iter()
-            .filter(|flying| flying.top + flying.style.size <= self.height)
+            .filter(move |flying| {
+                flying.expires_at > now && flying.top + flying.style.size <= self.height
+            })
             .map(move |flying| flying.view(pictures))
     }
 
@@ -258,21 +253,21 @@ impl DanmakuLayer {
         danmaku.emoticon_url.as_deref().into_iter().chain(inline)
     }
 
-    /// 排进轨道并开始飞, 放不下时丢弃
-    fn launch(&mut self, content: Content, color: Color, is_self: bool) {
+    /// 排进轨道并开始飞, 放不下或已隐藏时丢弃并返回 `false`
+    fn launch(&mut self, content: Content, color: Color, is_self: bool) -> bool {
         if !self.settings.is_visible {
-            return;
+            return false;
         }
 
         let now = self.epoch.elapsed();
         let style = TextStyle::new(self.settings.font_size, FONT_WEIGHT);
         let width = content_width(&content, style) + GAP;
         let Some(placement) = self.track.push(now, width, ()) else {
-            return;
+            return false;
         };
 
         self.flying.push_back(Flying {
-            id: self.next_id,
+            key: format!("danmaku/{}", self.next_id),
             content,
             color,
             is_self,
@@ -284,6 +279,8 @@ impl DanmakuLayer {
             expires_at: now + placement.duration + LINGER,
         });
         self.next_id += 1;
+
+        true
     }
 
     /// 按当前的设置和大小更新轨道
@@ -324,7 +321,7 @@ impl Flying {
         };
 
         row()
-            .key(format!("danmaku/{}", self.id))
+            .key(self.key.as_str())
             .absolute(0.0, self.top)
             .w(self.pane_width)
             .a11y_hidden()

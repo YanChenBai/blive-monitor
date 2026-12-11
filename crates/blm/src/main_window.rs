@@ -391,11 +391,17 @@ impl MainWindow {
             has_changed = true;
         }
 
-        // 开播时长每秒变化, 只在看得见时刷新
-        if self.hovered.is_some() && seconds >= self.next_tick {
+        // 鼠标在画面上且控件还没隐藏时保持每秒唤醒: 一方面刷新开播时长, 另一方面检查自动隐藏
+        if self.hovered.is_some() && !self.auto_hide.is_hidden() && seconds >= self.next_tick {
             self.next_tick = seconds + 1.0;
             tx.wake_at(self.next_tick);
-            has_changed = true;
+            if self
+                .hovered
+                .and_then(|id| self.live(id))
+                .is_some_and(|live| live.started_at.is_some())
+            {
+                has_changed = true;
+            }
         }
 
         if self.reflow.poll(seconds) {
@@ -417,15 +423,16 @@ impl MainWindow {
             .as_ref()
             .and_then(|services| services.background.next_message())
         {
-            has_changed = true;
             match message {
-                Message::Live(id, message) => self.receive_live(id, message),
+                Message::Live(id, message) => has_changed |= self.receive_live(id, message),
+                // 下载完成只送去后台解码, 画面尚未变化; 解码就绪后由 `pictures.poll` 触发重绘
                 Message::Picture(url, result) => {
                     if let Some(pictures) = &mut self.pictures {
                         pictures.receive(url, result);
                     }
                 }
                 Message::Rooms(Ok(rooms)) => {
+                    has_changed = true;
                     self.rooms_request = None;
                     self.rooms_checked_at = Some(Instant::now());
                     self.receive_rooms(rooms);
@@ -435,16 +442,28 @@ impl MainWindow {
                     self.rooms_request = None;
                     tracing::warn!("查询开播状态失败：{error}");
                 }
-                Message::Login(id, result) => self.receive_login(id, result, tx),
-                Message::AccountChecked(id, result) => self.receive_account_check(id, result),
-                Message::DanmakuLimit(room_id, result) => self.receive_limit(room_id, result),
+                Message::Login(id, result) => {
+                    has_changed = true;
+                    self.receive_login(id, result, tx);
+                }
+                Message::AccountChecked(id, result) => {
+                    has_changed = true;
+                    self.receive_account_check(id, result);
+                }
+                Message::DanmakuLimit(room_id, result) => {
+                    has_changed = true;
+                    self.receive_limit(room_id, result);
+                }
                 Message::DanmakuSent(room_id, danmaku, result) => {
+                    has_changed = true;
                     self.receive_sent(room_id, danmaku, result, tx);
                 }
                 Message::Emoticons(room_id, result) => {
+                    has_changed = true;
                     self.receive_emoticons(room_id, result, tx);
                 }
                 Message::CachedEmoticons(room_id, packages) => {
+                    has_changed = true;
                     self.receive_cached_emoticons(room_id, packages);
                 }
             }
@@ -453,11 +472,11 @@ impl MainWindow {
         has_changed
     }
 
-    /// 把消息交给对应的直播, 并记住直播间信息
-    fn receive_live(&mut self, id: LiveId, message: LiveMessage) {
+    /// 把消息交给对应的直播, 并记住直播间信息, 界面有可见变化时返回 `true`
+    fn receive_live(&mut self, id: LiveId, message: LiveMessage) -> bool {
         // 已经移出的直播可能还有消息在路上
         let Some(room_id) = self.live(id).map(|live| live.room_id) else {
-            return;
+            return false;
         };
         // 开播, 下播和改标题记到列表上, 直播间页和搜索不用等下次查询
         if let LiveMessage::Event(event) = &message {
@@ -482,7 +501,12 @@ impl MainWindow {
             }
             _ => {}
         }
-        self.with_live(id, |live, services| live.receive(message, services));
+
+        let live = lives_mut(&mut self.panes, &mut self.popouts).find(|live| live.id == id);
+        match (live, &self.services) {
+            (Some(live), Some(services)) => live.receive(message, services),
+            _ => false,
+        }
     }
 
     /// 更新添加过的直播间, 并下载新的头像
@@ -716,12 +740,13 @@ fn view(window: &MainWindow, cx: &mut Cx<MainWindow>) -> El {
     cx.help_look(theme::help_look());
 
     let size = cx.window_size();
+    let caption_span = window.is_near_top.then(|| caption::span(window));
     let panes = window
         .panes
         .layout()
         .panes()
         .iter()
-        .filter_map(|pane| pane::view(window, pane.id(), size));
+        .filter_map(|pane| pane::view(window, pane.id(), size, caption_span));
 
     // 独立窗口的画面可以拖回这里的窗格; 放下目标不接普通的点击, 不影响窗格的操作
     let page = controls::reveal_on_move(el().key("page").w_full().h_full())

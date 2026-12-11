@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use blm_api::Room;
 use blm_layout::PaneId;
 use blm_search::{Target, parse_target};
@@ -135,17 +137,18 @@ fn submit(window: &mut MainWindow, index: usize, tx: &mut Tx) {
 ///
 /// 要在输入框处理之前拦下, 否则方向键只会移动光标
 fn handle_key(window: &mut MainWindow, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let count = entries(window).len();
+    let list = entries(window);
     let selected = window.search.selected();
     let next = match event.key {
-        Key::Down if selected + 1 < count => selected + 1,
+        Key::Down if selected + 1 < list.len() => selected + 1,
         Key::Up => selected.saturating_sub(1),
         _ => return false,
     };
 
+    let target_key = list.get(next).map(entry_key);
     window.search.select(next);
-    if let Some(entry) = entries(window).get(next) {
-        tx.scroll_into_view(entry_key(entry));
+    if let Some(key) = target_key {
+        tx.scroll_into_view(key);
     }
 
     true
@@ -232,8 +235,16 @@ fn entry_key(entry: &Entry<'_>) -> String {
 /// 一个结果: 头像, 名字, 标题和开播状态
 fn entry_view(window: &MainWindow, index: usize, entry: &Entry<'_>, is_selected: bool) -> El {
     let (name, detail, is_live) = match entry {
-        Entry::Known(room) => (room.name.clone(), room.title.clone(), room.is_live),
-        Entry::New(id) => (format!("直播间 {id}"), "打开新的直播间".to_owned(), false),
+        Entry::Known(room) => (
+            Cow::Borrowed(room.name.as_str()),
+            Cow::Borrowed(room.title.as_str()),
+            room.is_live,
+        ),
+        Entry::New(id) => (
+            Cow::Owned(format!("直播间 {id}")),
+            Cow::Borrowed("打开新的直播间"),
+            false,
+        ),
     };
     let avatar = match entry {
         Entry::Known(room) => window.avatar(room, AVATAR),
@@ -244,19 +255,19 @@ fn entry_view(window: &MainWindow, index: usize, entry: &Entry<'_>, is_selected:
         .min_w(0.0)
         .shrink()
         .child(
-            text(name.as_str())
+            text(name.as_ref())
                 .font(theme::TEXT_STRONG)
                 .color(theme::FOREGROUND)
                 .truncate(),
         )
         .child(
-            text(detail)
+            text(detail.as_ref())
                 .font(theme::TEXT_SMALL)
                 .color(theme::MUTED)
                 .truncate(),
         );
 
-    let element = list_item(entry_key(entry), name.as_str())
+    let element = list_item(entry_key(entry), name.as_ref())
         .role("option")
         .on_press_tx(move |window: &mut MainWindow, tx| submit(window, index, tx))
         .child(avatar)
