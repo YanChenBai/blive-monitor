@@ -1,4 +1,8 @@
-use serde::de::{DeserializeOwned, Error as _};
+use std::fmt;
+use std::marker::PhantomData;
+
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{DeserializeOwned, Error as _, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -84,10 +88,30 @@ where
     D: Deserializer<'de>,
     T: DeserializeOwned + Default,
 {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    if value.as_array().is_some_and(Vec::is_empty) {
-        return Ok(T::default());
+    struct MapOrEmptyList<T>(PhantomData<T>);
+
+    impl<'de, T> Visitor<'de> for MapOrEmptyList<T>
+    where
+        T: DeserializeOwned + Default,
+    {
+        type Value = T;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("映射对象或空数组")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                return Err(A::Error::custom("期望空数组或对象"));
+            }
+
+            Ok(T::default())
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
     }
 
-    T::deserialize(value).map_err(D::Error::custom)
+    deserializer.deserialize_any(MapOrEmptyList(PhantomData))
 }

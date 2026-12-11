@@ -14,6 +14,26 @@ pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// 操作码: 客户端心跳
 pub(crate) const HEARTBEAT: u32 = 2;
 
+/// 固定的 16 字节心跳包, 避免每次心跳重新分配
+pub(crate) const HEARTBEAT_PACKET: [u8; HEADER_LENGTH] = [
+    0,
+    0,
+    0,
+    HEADER_LENGTH as u8,
+    0,
+    HEADER_LENGTH as u8,
+    0,
+    VERSION_PLAIN as u8,
+    0,
+    0,
+    0,
+    HEARTBEAT as u8,
+    0,
+    0,
+    0,
+    1,
+];
+
 /// 操作码: 服务器推送的事件
 pub(crate) const EVENT: u32 = 5;
 
@@ -38,6 +58,9 @@ const VERSION_ZLIB: u16 = 2;
 /// 包头版本: 正文用 Brotli 压缩, 里面是多个包
 const VERSION_BROTLI: u16 = 3;
 
+/// 复用解压缓冲时的常规容量上限, 超过后在单帧结束时收缩
+const RETAINED_BUFFER_CAP: usize = 256 * 1024;
+
 /// 打包一条不压缩的消息
 pub(crate) fn encode(operation: u32, body: &[u8]) -> Result<Vec<u8>, ApiError> {
     let length = u32::try_from(HEADER_LENGTH + body.len())
@@ -55,22 +78,41 @@ pub(crate) fn encode(operation: u32, body: &[u8]) -> Result<Vec<u8>, ApiError> {
 }
 
 /// 依次取出消息里的每个包, 交给 `deliver` 处理操作和正文
-pub(crate) fn decode(data: &[u8], mut deliver: impl FnMut(u32, &[u8])) -> Result<(), ApiError> {
+#[cfg(test)]
+pub(crate) fn decode(data: &[u8], deliver: impl FnMut(u32, &[u8])) -> Result<(), ApiError> {
+    let mut buffer = Vec::new();
+    decode_with(data, &mut buffer, deliver)
+}
+
+/// 依次取出消息里的每个包, 复用 `buffer` 存放解压后的内容
+pub(crate) fn decode_with(
+    data: &[u8],
+    buffer: &mut Vec<u8>,
+    mut deliver: impl FnMut(u32, &[u8]),
+) -> Result<(), ApiError> {
     for_each_packet(data, |version, operation, body| {
-        let Some(plain) = decompress(version, body)? else {
+        if !decompress_into(version, body, buffer)? {
             deliver(operation, body);
             return Ok(());
-        };
+        }
 
         // 压缩包里不会再有压缩包, 遇到时当作坏数据, 避免无限展开
-        for_each_packet(&plain, |version, operation, body| {
+        let result = for_each_packet(buffer, |version, operation, body| {
             if matches!(version, VERSION_ZLIB | VERSION_BROTLI) {
                 return Err(ApiError::Protocol("弹幕包重复压缩"));
             }
 
             deliver(operation, body);
             Ok(())
-        })
+        });
+
+        // 避免偶发超大帧让复用缓冲区长期占用过多内存
+        if buffer.capacity() > RETAINED_BUFFER_CAP {
+            buffer.clear();
+            buffer.shrink_to(RETAINED_BUFFER_CAP);
+        }
+
+        result
     })
 }
 
@@ -106,29 +148,48 @@ fn for_each_packet(
     Ok(())
 }
 
-/// 没有压缩时返回 `None`
-fn decompress(version: u16, body: &[u8]) -> Result<Option<Vec<u8>>, ApiError> {
+/// 没有压缩时返回 `false`, 解压后内容写入 `buffer`
+fn decompress_into(version: u16, body: &[u8], buffer: &mut Vec<u8>) -> Result<bool, ApiError> {
     match version {
-        VERSION_ZLIB => read_limited(ZlibDecoder::new(body)).map(Some),
-        VERSION_BROTLI => read_limited(brotli::Decompressor::new(body, BROTLI_BUFFER)).map(Some),
-        _ => Ok(None),
+        VERSION_ZLIB => {
+            read_limited(ZlibDecoder::new(body), body.len(), buffer)?;
+            Ok(true)
+        }
+        VERSION_BROTLI => {
+            read_limited(
+                brotli::Decompressor::new(body, BROTLI_BUFFER),
+                body.len(),
+                buffer,
+            )?;
+            Ok(true)
+        }
+        _ => Ok(false),
     }
 }
 
-/// 读完解压后的数据, 超过 [`MAX_BYTES`] 时返回错误
-fn read_limited(reader: impl Read) -> Result<Vec<u8>, ApiError> {
-    let mut plain = Vec::new();
+/// 读完解压后的数据到 `buffer`, 超过 [`MAX_BYTES`] 时返回错误
+fn read_limited(
+    reader: impl Read,
+    compressed_len: usize,
+    buffer: &mut Vec<u8>,
+) -> Result<(), ApiError> {
+    buffer.clear();
+    let estimated = compressed_len.saturating_mul(4).min(RETAINED_BUFFER_CAP);
+    if buffer.capacity() < estimated {
+        buffer.reserve(estimated);
+    }
+
     // 多读一个字节, 用来区分刚好到上限和超过上限
     reader
         .take(MAX_BYTES as u64 + 1)
-        .read_to_end(&mut plain)
+        .read_to_end(buffer)
         .map_err(|_| ApiError::Protocol("弹幕包解压失败"))?;
 
-    if plain.len() > MAX_BYTES {
+    if buffer.len() > MAX_BYTES {
         return Err(ApiError::Protocol("弹幕包解压后太大"));
     }
 
-    Ok(plain)
+    Ok(())
 }
 
 #[cfg(test)]

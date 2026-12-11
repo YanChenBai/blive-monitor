@@ -40,6 +40,9 @@ pub struct LiveConnection {
     /// 已经解析, 还没有交给调用方的事件
     events: VecDeque<LiveEvent>,
 
+    /// 复用的弹幕解压缓冲区
+    decompress_buffer: Vec<u8>,
+
     /// 连接已经结束, 不再读取
     is_closed: bool,
 }
@@ -166,6 +169,7 @@ impl LiveConnection {
             has_received: true,
             own_user_id,
             events: VecDeque::new(),
+            decompress_buffer: Vec::new(),
             is_closed: false,
         };
         connection.wait_until_authenticated().await?;
@@ -214,9 +218,11 @@ impl LiveConnection {
     fn receive(&mut self, data: &[u8]) -> Result<(), ApiError> {
         self.has_received = true;
 
-        packet::decode(data, |operation, body| {
+        let own_user_id = self.own_user_id;
+        let events = &mut self.events;
+        packet::decode_with(data, &mut self.decompress_buffer, |operation, body| {
             if operation == packet::EVENT {
-                self.events.extend(event::parse(body, self.own_user_id));
+                events.extend(event::parse(body, own_user_id));
             }
         })
     }
@@ -229,8 +235,9 @@ impl LiveConnection {
         }
 
         self.has_received = false;
-        let heartbeat = packet::encode(packet::HEARTBEAT, &[])?;
-        self.socket.send(Message::binary(heartbeat)).await?;
+        self.socket
+            .send(Message::binary(packet::HEARTBEAT_PACKET.as_slice()))
+            .await?;
 
         Ok(())
     }
@@ -243,7 +250,7 @@ impl LiveConnection {
             };
 
             let mut reply = None;
-            packet::decode(&data, |operation, body| {
+            packet::decode_with(&data, &mut self.decompress_buffer, |operation, body| {
                 if operation == packet::AUTHENTICATED {
                     reply = Some(serde_json::from_slice::<AuthenticationReply>(body));
                 }

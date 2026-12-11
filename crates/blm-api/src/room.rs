@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use futures_util::future::try_join_all;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::client::{Client, LIVE_API};
@@ -107,9 +108,7 @@ struct AnchorInfo {
 ///
 /// 没有直播间的用户不在里面
 #[derive(Deserialize)]
-pub(crate) struct Statuses(
-    #[serde(deserialize_with = "map_or_empty_list")] HashMap<String, Status>,
-);
+pub(crate) struct Statuses(#[serde(deserialize_with = "map_or_empty_list")] HashMap<u64, Status>);
 
 /// 批量查询接口返回的一个直播间
 #[derive(Deserialize)]
@@ -152,7 +151,7 @@ impl Statuses {
     pub(crate) fn ordered(mut self, user_ids: &[u64]) -> Vec<Room> {
         user_ids
             .iter()
-            .filter_map(|id| self.0.remove(&id.to_string()))
+            .filter_map(|id| self.0.remove(id))
             .map(Room::from)
             .collect()
     }
@@ -270,14 +269,20 @@ impl Client {
     /// 任何一批失败都会返回错误, 见 [`ApiError`]
     pub async fn live_statuses(&self, user_ids: &[u64]) -> Result<Vec<Room>, ApiError> {
         let url = format!("{LIVE_API}/room/v1/Room/get_status_info_by_uids");
+        let batches = user_ids.chunks(STATUS_BATCH).map(|batch| {
+            let url = &url;
+            async move {
+                let ids: Vec<_> = batch.iter().map(u64::to_string).collect();
+                let query: Vec<_> = ids.iter().map(|id| ("uids[]", id.as_str())).collect();
+                let statuses: Statuses = self.get(url, &query).await?;
+
+                Ok::<_, ApiError>(statuses.ordered(batch))
+            }
+        });
+
         let mut rooms = Vec::with_capacity(user_ids.len());
-
-        for batch in user_ids.chunks(STATUS_BATCH) {
-            let ids: Vec<_> = batch.iter().map(u64::to_string).collect();
-            let query: Vec<_> = ids.iter().map(|id| ("uids[]", id.as_str())).collect();
-            let statuses: Statuses = self.get(&url, &query).await?;
-
-            rooms.extend(statuses.ordered(batch));
+        for batch in try_join_all(batches).await? {
+            rooms.extend(batch);
         }
 
         Ok(rooms)
@@ -295,15 +300,13 @@ impl Client {
         let mut rooms = Vec::new();
 
         for page in 1.. {
+            let page_text = page.to_string();
             let query = [
-                ("page", page.to_string()),
-                ("page_size", FOLLOWED_PAGE_SIZE.to_owned()),
-                ("ignoreRecord", "1".to_owned()),
-                ("hit_ab", "true".to_owned()),
+                ("page", page_text.as_str()),
+                ("page_size", FOLLOWED_PAGE_SIZE),
+                ("ignoreRecord", "1"),
+                ("hit_ab", "true"),
             ];
-            let query = query
-                .each_ref()
-                .map(|(name, value)| (*name, value.as_str()));
             let response: FollowedPage = self.get(&url, &query).await?;
 
             let (live, has_more) = response.into_live_rooms(page);

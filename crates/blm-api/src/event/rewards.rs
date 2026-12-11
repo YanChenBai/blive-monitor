@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use super::https;
 
@@ -50,52 +51,104 @@ pub struct Gift {
     pub is_paid: bool,
 }
 
+/// 醒目留言的原始载荷
+#[derive(Deserialize)]
+struct RawSuperChat {
+    /// 留言编号
+    id: u64,
+
+    /// 留言内容
+    message: String,
+
+    /// 价格, 单位是元
+    price: u32,
+
+    /// 持续秒数
+    #[serde(default)]
+    time: u64,
+
+    /// 发送者资料
+    user_info: SuperChatUser,
+}
+
+/// 醒目留言的发送者资料
+#[derive(Deserialize)]
+struct SuperChatUser {
+    /// 昵称
+    uname: String,
+
+    /// 头像地址
+    #[serde(default)]
+    face: Option<String>,
+}
+
+/// 礼物的原始载荷
+#[derive(Deserialize)]
+struct RawGift {
+    /// 送礼物的人
+    uname: String,
+
+    /// 动作, 例如 "投喂"
+    #[serde(default)]
+    action: Option<String>,
+
+    /// 礼物的名字
+    #[serde(rename = "giftName")]
+    gift_name: String,
+
+    /// 送了几个
+    num: u32,
+
+    /// 货币类型, 金瓜子为 `"gold"`
+    #[serde(default)]
+    coin_type: Option<String>,
+
+    /// 礼物附加信息
+    #[serde(default)]
+    gift_info: Option<RawGiftInfo>,
+}
+
+/// 礼物附加信息
+#[derive(Deserialize)]
+struct RawGiftInfo {
+    /// 礼物图标地址
+    #[serde(default)]
+    img_basic: Option<String>,
+}
+
 /// 解析醒目留言, 缺少字段时返回 `None`
-pub(super) fn parse_super_chat(data: &Value) -> Option<SuperChat> {
-    let user = data.get("user_info")?;
-    let avatar_url = user
-        .get("face")
-        .and_then(Value::as_str)
-        .map(https)
-        .unwrap_or_default();
+pub(super) fn parse_super_chat(data: &RawValue) -> Option<SuperChat> {
+    let raw: RawSuperChat = serde_json::from_str(data.get()).ok()?;
+    let avatar_url = raw.user_info.face.as_deref().map(https).unwrap_or_default();
 
     Some(SuperChat {
-        id: data.get("id")?.as_u64()?,
-        user_name: string(user, "uname")?,
+        id: raw.id,
+        user_name: raw.user_info.uname,
         avatar_url,
-        text: string(data, "message")?,
-        price: u32::try_from(data.get("price")?.as_u64()?).ok()?,
-        duration: Duration::from_secs(data.get("time").and_then(Value::as_u64).unwrap_or(0)),
+        text: raw.message,
+        price: raw.price,
+        duration: Duration::from_secs(raw.time),
     })
 }
 
 /// 解析礼物, 缺少字段时返回 `None`
-pub(super) fn parse_gift(data: &Value) -> Option<Gift> {
-    let action = data
-        .get("action")
-        .and_then(Value::as_str)
-        .unwrap_or("投喂")
-        .to_owned();
+pub(super) fn parse_gift(data: &RawValue) -> Option<Gift> {
+    let raw: RawGift = serde_json::from_str(data.get()).ok()?;
+    let action = raw.action.unwrap_or_else(|| "投喂".to_owned());
     // 金瓜子礼物要花钱, 银瓜子礼物是免费领的
-    let is_paid = data.get("coin_type").and_then(Value::as_str) == Some("gold");
-
-    let image_url = data
-        .pointer("/gift_info/img_basic")
-        .and_then(Value::as_str)
+    let is_paid = raw.coin_type.as_deref() == Some("gold");
+    let image_url = raw
+        .gift_info
+        .and_then(|info| info.img_basic)
         .filter(|url| !url.is_empty())
-        .map(https);
+        .map(|url| https(&url));
 
     Some(Gift {
-        user_name: string(data, "uname")?,
+        user_name: raw.uname,
         action,
-        gift_name: string(data, "giftName")?,
-        count: u32::try_from(data.get("num")?.as_u64()?).ok()?,
+        gift_name: raw.gift_name,
+        count: raw.num,
         image_url,
         is_paid,
     })
-}
-
-/// 取一个字符串字段
-fn string(value: &Value, name: &str) -> Option<String> {
-    Some(value.get(name)?.as_str()?.to_owned())
 }

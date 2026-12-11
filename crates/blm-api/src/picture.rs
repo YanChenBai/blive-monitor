@@ -35,7 +35,7 @@ impl Client {
             .ok_or(ApiError::Protocol("图片地址不在 B 站的图片域名下"))?;
         let response = self.anonymous(url).send().await?.error_for_status()?;
 
-        Ok(response.bytes().await?.to_vec())
+        Ok(Vec::from(response.bytes().await?))
     }
 }
 
